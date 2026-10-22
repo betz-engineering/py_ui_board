@@ -63,6 +63,7 @@ class Menu(Screen):
     """
 
     ROW_H = 13
+    COL_GAP = 5  # px between columns (the divider line is in the middle)
 
     def __init__(self, title, items, columns=1, back=True):
         self.title = title
@@ -169,16 +170,17 @@ class Menu(Screen):
         cv.clip(None)
 
     def _draw_page(self, cv):
-        rows, cols = self.rows, self.columns
-        cw = W // cols
+        rows, cols, gap = self.rows, self.columns, self.COL_GAP
+        cw = (W - (cols - 1) * gap) // cols  # column width without the gap
         first = self.page * self.page_size
         for c in range(cols):
+            x = c * (cw + gap)
             for r in range(rows):
                 i = first + c * rows + r  # columns fill top to bottom
                 if i < len(self.items):
-                    self._draw_item(cv, i, c * cw, self.TITLE_H + r * self.ROW_H, cw - 1)
-        for c in range(1, cols):
-            cv.vline(c * cw - 1, self.TITLE_H, H - 1, 3)
+                    self._draw_item(cv, i, x, self.TITLE_H + r * self.ROW_H, cw)
+            if c:  # divider line in the middle of the gap
+                cv.vline(x - gap // 2 - 1, self.TITLE_H, H - 1, 3)
 
     def _draw_list(self, cv):
         rows = self.rows
