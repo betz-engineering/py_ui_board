@@ -23,12 +23,14 @@ class Item:
         return self.selectable or self.goto is not None
 
     def draw(self, cv, x, y, w, h, selected, editing):
-        """Draw the row. Colours are already inverted by Menu if selected."""
+        """Draw the row. selected: the cursor is on this row (Menu draws the
+        outline), editing: the row is being edited."""
         cv.text(x, y, self.label, self.fg(selected), height=h)
 
     @staticmethod
     def fg(selected):
-        return 0 if selected else 15
+        """text colour (rows are not inverted by the cursor)"""
+        return 15
 
     def activate(self, gui):
         """Short push on the row. Return True to enter edit mode."""
@@ -165,19 +167,23 @@ class Edit(Value):
         self.edit_value = None
 
     def draw(self, cv, x, y, w, h, selected, editing):
-        if not editing:
-            return super().draw(cv, x, y, w, h, selected, editing)
-        # editing: normal label, value inverted with arrows
         c = self.fg(selected)
-        vt = self.value_text(self.edit_value)
-        aw = cv.icon_width("caret_left") + 2
-        vw = cv.text_width(vt) + 2 * aw
+        vt = self.value_text(self.edit_value if editing else None)
+        vw = cv.text_width(vt)
+        uy = y + h - 2  # underline: marks the value as editable
+        if editing:  # arrows left/right of the value
+            aw = cv.icon_width("caret_left") + 2
+            vx = x + w - vw - aw
+            cv.icon(vx - aw, y, "caret_left", c, height=h)
+            cv.icon(x + w - aw + 2, y, "caret_right", c, height=h)
+        else:  # dotted underline
+            vx = x + w - vw
+            for ux in range(vx, vx + vw, 2):
+                cv.hline(ux, ux, uy, 10)
+        cv.text(vx, y, vt, c, height=h)
+        cv.clip((x, y, vx - x - 4 - (aw * 2 if editing else 0), h))
         cv.text(x, y, self.label, c, height=h)
-        bg, fg = (0, 15) if selected else (15, 0)  # inverted against the row
-        cv.rect(x + w - vw - 4, y, vw + 4, h, bg)
-        cv.icon(x + w - vw - 2, y, "caret_left", fg, height=h)
-        cv.text(x + w - vw - 2 + aw, y, vt, fg, height=h)
-        cv.icon(x + w - aw + 1, y, "caret_right", fg, height=h)
+        cv.clip(None)
 
 
 class Status(Item):

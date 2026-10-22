@@ -57,9 +57,9 @@ class Menu(Screen):
     cursor past the last item of a page flips to the next page. The pages are
     shown as dots in the title bar (filled = current page).
 
-    The cursor visits every row (so read-only rows can be scrolled to);
-    rows which react to a push (or have goto=screen) are highlighted
-    filled, read-only rows with an outline. A "Back" row is appended unless back=False.
+    The cursor (an outline) visits every row, so read-only rows can be
+    scrolled to. Editable values are underlined. A "Back" row is appended
+    unless back=False.
     """
 
     ROW_H = 13
@@ -162,11 +162,10 @@ class Menu(Screen):
     def _draw_item(self, cv, i, x, y, w):
         item = self.items[i]
         selected = i == self.sel and self.cursor_visible()
-        if selected:
-            cv.rect(x, y, w, self.ROW_H, 15, fill=item.clickable, radius=1)
-        filled = selected and item.clickable
+        if selected:  # cursor: always an outline, the row is never inverted
+            cv.rect(x, y, w, self.ROW_H, 15, fill=False, radius=1)
         cv.clip((x, y, w, self.ROW_H))
-        item.draw(cv, x + 2, y, w - 4, self.ROW_H, filled, filled and self.editing)
+        item.draw(cv, x + 2, y, w - 4, self.ROW_H, selected, selected and self.editing)
         cv.clip(None)
 
     def _draw_page(self, cv):
