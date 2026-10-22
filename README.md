@@ -1,0 +1,173 @@
+# py_ui_board
+
+Python based GUI with widgets and menu for the **ui_board** front panel display:
+
+* 256 x 64 OLED, 16 grey levels
+* LEDs: `ui_board` (legacy) has a green power LED and one red/green LED,
+  `ui_board_1u` has two RGB LEDs
+* rotary encoder with push button, and on `ui_board_1u` a separate back button
+
+It includes an SDL simulator (pygame-ce) with the same interface as the hardware
+driver, so GUIs can be developed on a PC.
+
+## Installation
+
+```bash
+pip install -e ".[dev]"  # from a checkout, for development
+```
+
+Dependencies: `pygame-ce`. `softioc` is optional (`pip install "py_ui_board[softioc]"`).
+
+## Try it
+
+```bash
+py-ui-board-demo            # ui_board_1u
+py-ui-board-demo --legacy   # ui_board
+```
+
+Simulator keys:
+
+| Key        | Function                        |
+|------------|---------------------------------|
+| Left/Right | turn the encoder (also: mouse wheel) |
+| Up/Down    | push the encoder                |
+| Backspace  | back button (`ui_board_1u` only) |
+
+## Navigation
+
+| Input          | Action                                                     |
+|----------------|------------------------------------------------------------|
+| turn           | move the cursor / change the value while editing           |
+| short push     | open / activate the row; start and confirm an edit         |
+| long push      | one level back (cancels an edit)                           |
+| back button    | straight to the home screen                                |
+| idle timeout   | back to the home screen                                    |
+
+
+## Example
+
+```python
+from softioc import asyncio_dispatcher, builder, softioc  # optional, any function works as a value source
+
+from py_ui_board import Action, Check, Edit, Gui, Home, LogView, Menu, Status, Text, Value
+from py_ui_board.sim import UiBoard  # on the hardware: use the ui_board driver instead
+
+builder.SetDeviceName("LLRF")
+amp_sp = builder.aOut("AMP_SP", EGU="MV", PREC=3, DRVL=0, DRVH=5, DESC="Amplitude SP")
+amp_rb = builder.aIn("AMP_RBV", EGU="MV", PREC=3, DESC="Amplitude")
+trg_src = builder.mbbOut("TRG_SRC", "Manual", "MRF event", DESC="Trigger source")
+ref_ok = builder.boolIn("REF_OK", DESC="Ref. clock")
+pll_ok = builder.boolIn("PLL_OK", DESC="PLL locked")
+permit = builder.boolIn("PERMIT", DESC="Permit")
+
+# Label, unit, precision, limits and enum strings are taken from the record.
+# Create the widgets before LoadDatabase() / iocInit().
+llrf = Menu(
+    "LLRF",
+    [
+        Edit(amp_sp),  # push to edit, turn, push to write
+        Value(amp_rb),
+        Edit("LLRF:TRG_SRC"),  # records can also be given by name
+        Menu("Advanced", [...]),  # sub menu
+    ],
+)
+clocks = Menu(
+    "Clocks",
+    [
+        Status(None, ref_ok),
+        Status(None, pll_ok, sticky=True),  # remembers errors until clicked
+    ],
+    columns=2,
+)
+interlock = Menu(
+    "Interlock",
+    [
+        Check(permit),
+        Action("Reset interlock", lambda: print("reset"), confirm="Reset interlock?"),
+    ],
+)
+menu = Menu("Main menu", [llrf, clocks, interlock, LogView("Log")])
+
+home = Home(
+    "RF Station",
+    [
+        Status("Clocks", lambda: ref_ok.get() and pll_ok.get(), goto=clocks),
+        Status("Interlock", permit, goto=interlock),
+        Value(amp_rb, label="Amp", goto=llrf),
+        Text("IP", lambda: "10.0.0.1"),
+    ],
+    menu,
+)
+
+builder.LoadDatabase()
+softioc.iocInit(asyncio_dispatcher.AsyncioDispatcher())
+
+gui = Gui(UiBoard(), home)
+gui.run()  # blocking; or call gui.tick() regularly (~25 Hz) from your own loop/thread
+```
+
+## Widgets
+
+Menu rows (`py_ui_board.items`). Wherever a value is expected you can pass a softioc
+record, a record name, a function, or a `Source`. The keyword arguments `label`, `egu`,
+`prec`, `lo`, `hi`, `enums` override the metadata from the record.
+
+| Widget                         | Description                                                    |
+|--------------------------------|----------------------------------------------------------------|
+| `Value(src)`                   | label + formatted value + unit, read only                      |
+| `Text(label, func)`            | free text (IP address, git hash, ...)                          |
+| `Edit(src, step=...)`          | editable number (clamped to limits, faster when turned quickly) or enum |
+| `Status(label, src, ok=..., sticky=...)` | OK / FAIL / WARN indicator                           |
+| `Check(src, toggle=False)`     | check box                                                      |
+| `Action(label, func, confirm=...)` | button, optionally with a yes/no question                  |
+| `Separator(label)`             | heading, not selectable                                        |
+| `Back()`                       | added automatically as the last row of every `Menu`            |
+
+Every row takes `goto=screen` to open that screen when clicked.
+
+Screens (`py_ui_board.gui`):
+
+| Screen                          | Description                                              |
+|---------------------------------|----------------------------------------------------------|
+| `Menu(title, items, columns=1)` | scrollable list; columns fill top to bottom; a `Screen` in `items` becomes a sub menu row |
+| `Home(title, items, menu)`      | status overview, 2 columns, default and idle screen      |
+| `LogView(title)`                | python `logging` viewer: turn to scroll, push to change the level filter |
+| `Confirm(question, func)`       | yes / no dialog                                          |
+
+### Custom widgets
+
+Subclass `Item` (a menu row) or `Screen` (full screen) and draw with the `Canvas`
+(`text`, `rect`, `line`, `circle`, ...; colours are grey levels 0..15):
+
+```python
+from py_ui_board import Item
+
+
+class Bar(Item):
+    def __init__(self, label, func, full=1.0):
+        super().__init__(label)
+        self.func, self.full = func, full
+        self.selectable = False
+
+    def draw(self, cv, x, y, w, h, selected, editing):
+        cv.text(x, y, self.label, self.fg(selected))
+        bw = int((w // 2) * min(1.0, self.func() / self.full))
+        cv.rect(x + w // 2, y + 2, w // 2, h - 4, 4, fill=False)
+        cv.rect(x + w // 2, y + 2, bw, h - 4, 12)
+```
+
+## Hardware driver interface
+
+`Gui` only needs an object with these methods (implemented by `py_ui_board.sim.UiBoard`):
+
+* `get_event_flags()` → `EV` flags (sticky bits, cleared on read)
+* `send_fb_image(data)` → 256 * 64 bytes, 8 bit grey, row major (the 4 MSBs are shown)
+* `set_led(leda=None, ledb=None)` → colour bits 0..2 = R, G, B
+
+## Development
+
+```bash
+pip install -e ".[dev]"
+ruff check . && ruff format --check .
+pytest
+```

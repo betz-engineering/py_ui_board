@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "py_ui_board"
+dynamic = ["version"]
+description = "Menu / widget GUI for the ui_board (256x64 greyscale OLED, LEDs, rotary encoder) with SDL simulator"
+readme = "README.md"
+license-files = ["src/py_ui_board/fonts/LICENSE-DejaVu.txt"]
+requires-python = ">=3.10"
+dependencies = ["pygame-ce>=2.4"]
+
+[project.optional-dependencies]
+softioc = ["softioc"]
+dev = ["pytest", "ruff==0.17"]
+
+[tool.setuptools.dynamic]
+version = { attr = "py_ui_board.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+py_ui_board = ["fonts/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["py_ui_board"]

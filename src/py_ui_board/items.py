@@ -1,0 +1,280 @@
+"""Menu rows. Each row is drawn by Menu into a rectangle and receives the
+encoder events when it is selected / being edited."""
+
+import time
+
+from .pv import source
+
+
+class Item:
+    """Base class of a menu row"""
+
+    selectable = True  # reacts to a push
+    focusable = True  # the cursor can stop here
+
+    goto = None  # Screen to jump to on a push (see Gui.goto)
+
+    def __init__(self, label="", goto=None):
+        self.label = label
+        self.goto = goto
+
+    @property
+    def clickable(self):
+        return self.selectable or self.goto is not None
+
+    def draw(self, cv, x, y, w, h, selected, editing):
+        """Draw the row. Colours are already inverted by Menu if selected."""
+        cv.text(x, y, self.label, self.fg(selected))
+
+    @staticmethod
+    def fg(selected):
+        return 0 if selected else 15
+
+    def activate(self, gui):
+        """Short push on the row. Return True to enter edit mode."""
+        return False
+
+    # edit mode (only used if activate() returned True)
+    def adjust(self, steps):
+        pass
+
+    def commit(self):
+        pass
+
+    def cancel(self):
+        pass
+
+
+class Separator(Item):
+    """Non-selectable heading / spacer row"""
+
+    selectable = False
+    focusable = False
+
+    def draw(self, cv, x, y, w, h, selected, editing):
+        tw = cv.text(x, y, self.label, 8, font=cv.small)
+        cv.hline(x + tw + 4 if tw else x, x + w, y + h // 2, 4)
+
+
+class Value(Item):
+    """Label on the left, formatted value + unit on the right. Read only.
+
+    Value("LLRF:AMP_RBV")                 # softioc record name
+    Value(rec, label="Amplitude")         # record object, label override
+    Value(lambda: get_ip(), label="IP")   # any function
+    """
+
+    def __init__(self, src, label=None, egu=None, prec=None, fmt=None, goto=None, **kw):
+        self.src = source(src, label=label, egu=egu, prec=prec, **kw)
+        self.fmt = fmt  # optional: function value -> string
+        super().__init__(self.src.label, goto)
+        self.selectable = False
+
+    def value_text(self, value=None):
+        if self.fmt:
+            return self.fmt(self.src.get() if value is None else value)
+        t = self.src.text(value)
+        return f"{t} {self.src.egu}" if self.src.egu else t
+
+    def draw(self, cv, x, y, w, h, selected, editing):
+        c = self.fg(selected)
+        vt = self.value_text()
+        vw = cv.text(x, y, vt, c, align="right", width=w)
+        cv.clip((x, y, w - vw - 4, h))
+        cv.text(x, y, self.label, c)
+        cv.clip(None)
+
+
+class Text(Value):
+    """Free text, e.g. Text("IP", get_ip)"""
+
+    def __init__(self, label, func, goto=None):
+        super().__init__(func, label=label, goto=goto)
+
+
+class Edit(Value):
+    """Editable value. Push to edit, turn to change, push to write,
+    long push (or back) to cancel.
+
+    Numbers: step (default 10**-prec), clamped to lo/hi.
+    Turning fast multiplies the step by 10 (accelerated encoder).
+    Enums (bo/mbbo records or enums=[...]): turning cycles the choices.
+    """
+
+    ACCEL_DT = 0.06  # s between ticks below which the step is multiplied
+
+    def __init__(self, src, label=None, step=None, lo=None, hi=None, on_write=None, **kw):
+        super().__init__(src, label=label, lo=lo, hi=hi, **kw)
+        self.selectable = True
+        if step is None:
+            step = 10.0**-self.src.prec if self.src.prec else 1
+        self.step = step
+        self.on_write = on_write
+        self.edit_value = None
+        self._t_last = 0.0
+
+    def activate(self, gui):
+        self.edit_value = self.src.get()
+        return True
+
+    def adjust(self, steps):
+        v = self.edit_value
+        if self.src.enums is not None:
+            n = len(self.src.enums)
+            self.edit_value = (int(v) + steps) % n
+            return
+        now = time.monotonic()
+        mult = 10 if now - self._t_last < self.ACCEL_DT else 1
+        self._t_last = now
+        v = v + steps * self.step * mult
+        if self.src.lo is not None and self.src.hi is not None and self.src.lo < self.src.hi:
+            v = max(self.src.lo, min(self.src.hi, v))
+        if isinstance(self.edit_value, int) and isinstance(self.step, int):
+            v = int(v)
+        self.edit_value = v
+
+    def commit(self):
+        self.src.set(self.edit_value)
+        if self.on_write:
+            self.on_write(self.edit_value)
+        self.edit_value = None
+
+    def cancel(self):
+        self.edit_value = None
+
+    def draw(self, cv, x, y, w, h, selected, editing):
+        if not editing:
+            return super().draw(cv, x, y, w, h, selected, editing)
+        # editing: normal label, value inverted with arrows
+        c = self.fg(selected)
+        vt = "◂ " + self.value_text(self.edit_value) + " ▸"
+        vw = cv.text_width(vt)
+        cv.text(x, y, self.label, c)
+        cv.rect(x + w - vw - 4, y - 1, vw + 4, h, 15 if selected else 0)
+        cv.text(x + w - vw - 2, y, vt, 0 if selected else 15)
+
+
+class Status(Item):
+    """Label plus OK / FAIL indicator.
+
+    ok:    function value -> True (good) / False (bad) / None (warning).
+           Default: bool(value).
+    sticky: remember a bad state until the user clicks the row.
+    goto:   screen to open on a push (e.g. the details menu); a push then
+            also clears the sticky latch.
+    """
+
+    def __init__(self, label, src, ok=None, sticky=False, texts=("OK", "FAIL", "WARN"), goto=None):
+        self.src = source(src, label=label)
+        super().__init__(self.src.label, goto)
+        self.ok_func = ok or bool
+        self.sticky = sticky
+        self.latched = False
+        self.texts = texts
+        self.selectable = sticky
+
+    def state(self):
+        """True / False / None (warning), including the sticky latch"""
+        try:
+            s = self.ok_func(self.src.get())
+        except Exception:
+            s = False
+        if s is False:
+            self.latched = True
+        if self.sticky and self.latched and s is True:
+            return None
+        return s
+
+    def activate(self, gui):
+        self.latched = False
+        return False
+
+    def draw(self, cv, x, y, w, h, selected, editing):
+        c = self.fg(selected)
+        s = self.state()
+        txt = {True: self.texts[0], False: self.texts[1], None: self.texts[2]}[s]
+        tw = cv.text_width(txt, cv.bold)
+        if s is True:
+            cv.text(x + w - tw, y, txt, c, font=cv.bold)
+        else:  # draw bad states inverted, so they stand out
+            cv.rect(x + w - tw - 4, y - 1, tw + 4, h, c)
+            cv.text(x + w - tw - 2, y, txt, 15 - c, font=cv.bold)
+        cv.text(x, y, self.label + (" *" if self.sticky and self.latched else ""), c)
+
+
+class Check(Item):
+    """Checkbox. toggle=True lets the user flip it with a push."""
+
+    def __init__(self, src, label=None, toggle=False, goto=None):
+        self.src = source(src, label=label)
+        super().__init__(self.src.label, goto)
+        self.toggle = toggle
+        self.selectable = toggle and self.src.writable
+
+    def activate(self, gui):
+        if self.toggle:
+            self.src.set(int(not self.src.get()))
+        return False
+
+    def draw(self, cv, x, y, w, h, selected, editing):
+        c = self.fg(selected)
+        s = h - 3
+        bx = x + w - s - 1
+        cv.rect(bx, y, s, s, c, fill=False)
+        if self.src.get():
+            cv.line(bx + 2, y + s // 2, bx + s // 2 - 1, y + s - 3, c, 2)
+            cv.line(bx + s // 2 - 1, y + s - 3, bx + s - 3, y + 2, c, 2)
+        cv.text(x, y, self.label, c)
+
+
+class Action(Item):
+    """Button. confirm: question string (or True) to ask before running func."""
+
+    def __init__(self, label, func, confirm=None):
+        super().__init__(label)
+        self.func = func
+        self.confirm = confirm
+
+    def activate(self, gui):
+        if self.confirm:
+            from .gui import Confirm
+
+            q = self.confirm if isinstance(self.confirm, str) else self.label + "?"
+            gui.push(Confirm(q, self.func))
+        else:
+            self.func()
+        return False
+
+    def draw(self, cv, x, y, w, h, selected, editing):
+        cv.text(x, y, "▶ " + self.label, self.fg(selected))
+
+
+class Link(Item):
+    """Row which opens another screen (Menu, LogView, ...)"""
+
+    def __init__(self, screen, label=None):
+        super().__init__(label or screen.title)
+        self.screen = screen
+
+    def activate(self, gui):
+        gui.push(self.screen)
+        return False
+
+    def draw(self, cv, x, y, w, h, selected, editing):
+        c = self.fg(selected)
+        cv.text(x, y, self.label, c)
+        cv.text(x, y, "›", c, font=cv.bold, align="right", width=w)
+
+
+class Back(Item):
+    """Goes one level up. Appended automatically to every Menu."""
+
+    def __init__(self, label="Back"):
+        super().__init__(label)
+
+    def activate(self, gui):
+        gui.pop()
+        return False
+
+    def draw(self, cv, x, y, w, h, selected, editing):
+        cv.text(x, y, "‹ " + self.label, self.fg(selected))

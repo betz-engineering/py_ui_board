@@ -1,0 +1,392 @@
+"""Screens and the event loop.
+
+Navigation:
+  turn            move selection / change value while editing
+  short push      activate row (enter submenu, start edit, commit edit, ...)
+  long push       one level back (cancels an edit)
+  back button     straight to the home screen (1U board only)
+  idle timeout    back to the home screen
+"""
+
+import collections
+import logging
+import time
+
+from .events import EV
+from .gfx import Canvas, H, W
+from .items import Back, Item, Link, Status
+
+ENC_S, ENC_L, BACK_S = EV.ENC_S, EV.ENC_L, EV.BACK_S
+ROT_CCW, ROT_CW = EV.ROT_CCW, EV.ROT_CW
+
+
+class Screen:
+    """Base class of a full screen view"""
+
+    title = ""
+
+    def handle(self, gui, ev):
+        """Process event flags. Return True if consumed (long push then does not go back)."""
+        return False
+
+    def draw(self, cv, gui):
+        pass
+
+    def on_enter(self, gui):
+        pass
+
+    def draw_title(self, cv, text):
+        cv.rect(0, 0, W, 11, 3)
+        cv.text(2, 0, text, 15, font=cv.bold)
+
+
+def _ticks(ev):
+    return (1 if ev & ROT_CW else 0) - (1 if ev & ROT_CCW else 0)
+
+
+class Menu(Screen):
+    """Scrollable Prusa-style list, optionally in several columns.
+
+    Menu("LLRF", [
+        Edit("LLRF:AMP_SP"),
+        Menu("Trigger", [...]),       # submenu (any Screen becomes a Link row)
+        Action("Reset", reset_func, confirm=True),
+    ])
+    Menu("Voltages", [Value(v) for v in volts], columns=2)
+
+    With several columns, items fill the first column top to bottom, then
+    the next one. The cursor follows the same order.
+
+    The cursor visits every row (so read-only rows can be scrolled to);
+    rows which react to a push (or have goto=screen) are highlighted
+    filled, read-only rows with an outline. A "Back" row is appended unless back=False.
+    """
+
+    TITLE_H = 12
+    ROW_H = 13
+
+    def __init__(self, title, items, columns=1, back=True):
+        self.title = title
+        self.items = [Link(i) if isinstance(i, Screen) else i for i in items]
+        for i in self.items:
+            if not isinstance(i, Item):
+                raise TypeError(f"menu {title!r}: {i!r} is not a menu item")
+        if back:
+            self.items.append(Back())
+        self.columns = columns
+        self.sel = self._next(-1, 1)
+        self.top = 0  # first visible row
+        self.editing = False
+
+    def _next(self, start, d):
+        """index of the next focusable item in direction d (stays at the end)"""
+        i = start + d
+        while 0 <= i < len(self.items):
+            if self.items[i].focusable:
+                return i
+            i += d
+        return start if 0 <= start < len(self.items) else -1
+
+    @property
+    def rows(self):
+        return (H - self.TITLE_H) // self.ROW_H
+
+    @property
+    def total_rows(self):
+        return (len(self.items) + self.columns - 1) // self.columns
+
+    def handle(self, gui, ev):
+        n = _ticks(ev)
+        item = self.items[self.sel] if self.sel >= 0 else None
+        if self.editing:
+            if n:
+                item.adjust(n)
+            if ev & ENC_S:
+                item.commit()
+                self.editing = False
+            if ev & ENC_L:
+                item.cancel()
+                self.editing = False
+                return True
+            return False
+        for _ in range(abs(n)):
+            self.sel = self._next(self.sel, 1 if n > 0 else -1)
+        if ev & ENC_S and item is not None and item.clickable:
+            if item.selectable:
+                self.editing = bool(item.activate(gui))
+            if item.goto is not None and not self.editing:
+                gui.goto(item.goto)
+        return False
+
+    def cursor_visible(self):
+        return True
+
+    def leave(self):
+        """Called when the menu is left (back / home): cancel any edit"""
+        if self.editing:
+            self.items[self.sel].cancel()
+            self.editing = False
+
+    def draw(self, cv, gui):
+        self.draw_title(cv, self.title)
+        rows, cols = self.rows, self.columns
+        if self.sel >= 0:  # keep selection visible
+            srow = self.sel % self.total_rows
+            self.top = max(min(self.top, srow), srow - rows + 1)
+        scroll = self.total_rows > rows
+        cw = (W - (4 if scroll else 0)) // cols
+        for r in range(rows):
+            y = self.TITLE_H + r * self.ROW_H
+            for c in range(cols):
+                i = c * self.total_rows + self.top + r  # columns fill top to bottom
+                if i >= len(self.items):
+                    continue
+                x = c * cw
+                item = self.items[i]
+                selected = i == self.sel and self.cursor_visible()
+                if selected:
+                    cv.rect(x, y, cw - 1, self.ROW_H, 15, fill=item.clickable, radius=2)
+                filled = selected and item.clickable
+                cv.clip((x, y, cw - 1, self.ROW_H))
+                item.draw(cv, x + 2, y + 1, cw - 5, self.ROW_H - 1, filled, filled and self.editing)
+                cv.clip(None)
+        for c in range(1, cols):
+            cv.vline(c * cw - 1, self.TITLE_H, H - 1, 3)
+        if scroll:  # scroll bar
+            total = H - self.TITLE_H
+            bh = max(4, total * rows // self.total_rows)
+            by = self.TITLE_H + (total - bh) * self.top // (self.total_rows - rows)
+            cv.vline(W - 2, self.TITLE_H, H - 1, 3)
+            cv.rect(W - 3, by, 3, bh, 12)
+
+
+class Home(Menu):
+    """Status overview (default / idle screen), in two columns.
+
+    Every row can jump to the screen with the details (goto=...); Back
+    from there returns to Home. A "Menu" row is appended which opens `menu`.
+
+    The cursor is hidden after `cursor_timeout` s without input. While it
+    is hidden, the first turn or push only makes it visible again.
+
+    Home("RF Station 1", [
+        Status("Clocks", clocks_ok, goto=clocks_menu),
+        Value(amp_rb, goto=llrf_menu),
+    ], menu)
+    """
+
+    def __init__(self, title, items, menu=None, columns=2, cursor_timeout=5):
+        items = list(items)
+        if menu is not None:
+            items.append(Link(menu, "Menu"))
+        super().__init__(title, items, columns=columns, back=False)
+        self.menu = menu
+        self.cursor_timeout = cursor_timeout
+        self._t_input = -1e9  # cursor hidden at start
+
+    def cursor_visible(self):
+        return time.monotonic() - self._t_input < self.cursor_timeout
+
+    def on_enter(self, gui):
+        self._t_input = -1e9
+
+    def handle(self, gui, ev):
+        if not ev & (ENC_S | ROT_CW | ROT_CCW):
+            return False
+        visible = self.cursor_visible()
+        self._t_input = time.monotonic()
+        if not visible:  # first input only wakes up the cursor
+            return True
+        return super().handle(gui, ev)
+
+    def draw_title(self, cv, text):
+        super().draw_title(cv, text)
+        cv.text(0, 0, time.strftime("%H:%M:%S"), 15, font=cv.bold, align="right", width=W - 2)
+
+    def health(self):
+        """Worst state of all Status rows: True / None (warning) / False"""
+        states = [i.state() for i in self.items if isinstance(i, Status)]
+        if False in states:
+            return False
+        if None in states:
+            return None
+        return True
+
+
+class Confirm(Screen):
+    """Yes / No question. Runs func on Yes, then closes itself."""
+
+    def __init__(self, question, func):
+        self.title = question
+        self.func = func
+        self.yes = False
+
+    def on_enter(self, gui):
+        self.yes = False
+
+    def handle(self, gui, ev):
+        if _ticks(ev):
+            self.yes = not self.yes
+        if ev & ENC_S:
+            gui.pop()
+            if self.yes:
+                self.func()
+        return False
+
+    def draw(self, cv, gui):
+        cv.rect(16, 6, W - 32, H - 12, 15, fill=False, radius=4)
+        cv.text(0, 14, self.title, 15, font=cv.bold, align="center", width=W)
+        for k, (txt, val) in enumerate((("No", False), ("Yes", True))):
+            x = W // 2 - 60 + k * 70
+            if self.yes == val:
+                cv.rect(x, 36, 50, 14, 15, radius=3)
+            cv.text(x, 37, txt, 0 if self.yes == val else 15, align="center", width=50)
+
+
+class LogHandler(logging.Handler):
+    """Keeps the last `n` log records in memory"""
+
+    def __init__(self, n=500, level=logging.DEBUG):
+        super().__init__(level)
+        self.records = collections.deque(maxlen=n)
+        self.count = 0  # total number of records seen (to detect changes)
+
+    def emit(self, record):
+        self.records.append(record)
+        self.count += 1
+
+
+class LogView(Screen):
+    """Scrollable log viewer. Turn to scroll (newest at the bottom), push to
+    cycle the level filter.
+
+    log = LogView("Log")            # attaches a LogHandler to the root logger
+    """
+
+    LEVELS = [logging.DEBUG, logging.INFO, logging.WARNING, logging.ERROR]
+    LETTER = {logging.DEBUG: "D", logging.INFO: "I", logging.WARNING: "W", logging.ERROR: "E", logging.CRITICAL: "C"}
+
+    def __init__(self, title="Log", handler=None, logger=None, level=logging.INFO):
+        self.title = title
+        if handler is None:
+            handler = LogHandler()
+            (logger or logging.getLogger()).addHandler(handler)
+        self.handler = handler
+        self.level = level
+        self.offset = 0  # lines scrolled up from the newest
+
+    def lines(self):
+        return [r for r in self.handler.records if r.levelno >= self.level]
+
+    def handle(self, gui, ev):
+        self.offset = max(0, self.offset - _ticks(ev))
+        if ev & ENC_S:
+            i = self.LEVELS.index(self.level) if self.level in self.LEVELS else 0
+            self.level = self.LEVELS[(i + 1) % len(self.LEVELS)]
+            self.offset = 0
+        return False
+
+    def draw(self, cv, gui):
+        lines = self.lines()
+        rows = (H - 12) // 10
+        self.offset = min(self.offset, max(0, len(lines) - rows))
+        self.draw_title(cv, f"{self.title}  ≥{logging.getLevelName(self.level)}")
+        cv.text(0, 0, f"{len(lines)}", 15, font=cv.bold, align="right", width=W - 2)
+        end = len(lines) - self.offset
+        for r, rec in enumerate(lines[max(0, end - rows) : end]):
+            y = 12 + r * 10
+            ts = time.strftime("%d %H:%M:%S", time.localtime(rec.created))
+            c = 15 if rec.levelno >= logging.WARNING else 10
+            if rec.levelno >= logging.ERROR:
+                cv.rect(0, y, 7, 10, 15)
+                cv.text(1, y, self.LETTER.get(rec.levelno, "?"), 0, font=cv.small)
+            else:
+                cv.text(1, y, self.LETTER.get(rec.levelno, "?"), c, font=cv.small)
+            tw = cv.text(9, y, ts, 7, font=cv.small)
+            cv.text(13 + tw, y, rec.getMessage(), c, font=cv.small)
+
+
+class Gui:
+    """Owns the screen stack, reads events from the board and redraws.
+
+    gui = Gui(board, home, leds=func)
+    gui.run()           # blocking loop
+    # or call gui.tick() regularly from your own loop / thread
+
+    leds: optional function gui -> (leda, ledb), called every tick.
+          Default: LED A (1U) / LED (legacy) shows Home.health().
+    """
+
+    def __init__(self, board, home, idle_timeout=120, fps=25, leds=None, font_size=10):
+        self.board = board
+        self.home = home
+        self.stack = [home]
+        self.idle_timeout = idle_timeout
+        self.period = 1 / fps
+        self.leds = leds if leds is not None else self.default_leds
+        self.cv = Canvas(font_size)
+        self._t_input = time.monotonic()
+        self._last_fb = None
+        self._last_leds = None
+
+    @property
+    def screen(self):
+        return self.stack[-1]
+
+    def push(self, screen):
+        self.stack.append(screen)
+        screen.on_enter(self)
+
+    def pop(self):
+        if len(self.stack) > 1:
+            s = self.stack.pop()
+            if isinstance(s, Menu):
+                s.leave()
+
+    def goto(self, screen):
+        """Open a screen on top of the current one (Back returns here)"""
+        self.push(screen)
+
+    def go_home(self):
+        while len(self.stack) > 1:
+            self.pop()
+        self.home.on_enter(self)
+
+    def handle(self, ev):
+        if ev & ~(EV.ENC | EV.BACK):
+            self._t_input = time.monotonic()
+        if ev & BACK_S:
+            self.go_home()
+            return
+        consumed = self.screen.handle(self, ev)
+        if ev & ENC_L and not consumed:
+            self.pop()
+
+    def tick(self):
+        ev = self.board.get_event_flags()
+        self.handle(ev)
+        if self.idle_timeout and time.monotonic() - self._t_input > self.idle_timeout:
+            self.go_home()
+            self._t_input = time.monotonic()
+        self.cv.clear()
+        self.screen.draw(self.cv, self)
+        fb = self.cv.tobytes()
+        if fb != self._last_fb:  # only send changed frames
+            self.board.send_fb_image(fb)
+            self._last_fb = fb
+        leds = self.leds(self)
+        if leds != self._last_leds:
+            self.board.set_led(*leds)
+            self._last_leds = leds
+
+    def run(self):
+        while True:
+            t0 = time.monotonic()
+            self.tick()
+            time.sleep(max(0.0, self.period - (time.monotonic() - t0)))
+
+    @staticmethod
+    def default_leds(gui):
+        h = gui.home.health() if isinstance(gui.home, Home) else True
+        c = {True: 2, None: 3, False: 1}[h]  # green / orange / red
+        return (c, c)
