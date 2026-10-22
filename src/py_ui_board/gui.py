@@ -64,6 +64,7 @@ class Menu(Screen):
 
     ROW_H = 13
     COL_GAP = 5  # px between columns (the divider line is in the middle)
+    CURSOR_RADIUS = 3  # corner radius of the cursor outline
 
     def __init__(self, title, items, columns=1, back=True):
         self.title = title
@@ -163,7 +164,7 @@ class Menu(Screen):
         item = self.items[i]
         selected = i == self.sel and self.cursor_visible()
         if selected:  # cursor: always an outline, the row is never inverted
-            cv.rect(x, y, w, self.ROW_H, 15, fill=False, radius=1)
+            cv.rect(x, y, w, self.ROW_H, 15, fill=False, radius=self.CURSOR_RADIUS)
         cv.clip((x, y, w, self.ROW_H))
         item.draw(cv, x + 2, y, w - 4, self.ROW_H, selected, selected and self.editing)
         cv.clip(None)

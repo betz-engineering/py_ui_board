@@ -187,6 +187,17 @@ def test_two_column_pages():
     assert m.page == 0
 
 
+def test_antialiased_shape_cache():
+    from py_ui_board import Canvas
+
+    cv = Canvas()
+    cv.rect(0, 0, 50, 13, 15, fill=False, radius=2)
+    cv.rect(10, 20, 50, 13, 8, fill=False, radius=2)  # same shape, other place / colour
+    assert len(cv._shape_cache) == 1
+    assert cv.surf.get_at((25, 0))[0] == 255  # straight edge stays sharp
+    assert 0 < cv.surf.get_at((0, 0))[0] < 255  # corner is antialiased
+
+
 def test_softioc_record():
     from softioc import builder
 

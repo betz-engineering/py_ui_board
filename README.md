@@ -157,6 +157,10 @@ See `src/py_ui_board/fonts/LICENSES.md` for the font licences.
 
 Subclass `Item` (a menu row) or `Screen` (full screen) and draw with the `Canvas`
 (`text`, `icon`, `rect`, `line`, `circle`, ...; colours are grey levels 0..15).
+Rounded rectangles, circles and diagonal lines are antialiased (`Canvas(antialiased=False)` turns
+it off). For other smooth shapes use `cv.shape(x, y, w, h, draw, c, key=...)`: `draw(surface, k)`
+paints white on a k-times supersampled surface, which is scaled down and cached under `key`.
+
 A menu row is `h` = 13 px high:
 
 ```python
