@@ -21,6 +21,7 @@ log = logging.getLogger("demo")
 amp_sp = FakeRecord(1.5, "Amplitude SP", "MV", prec=3, lo=0, hi=5, writable=True)
 phs_sp = FakeRecord(0.0, "Phase SP", "deg", prec=1, lo=-180, hi=180, writable=True)
 amp_rb = FakeRecord(1.5, "Amplitude", "MV", prec=3)
+phs_rb = FakeRecord(0.0, "Phase", "deg", prec=1, lo=-180, hi=180)
 pulse_w = FakeRecord(100, "Pulse width", "us", lo=1, hi=1000, writable=True)
 rep_rate = FakeRecord(10.0, "Rep. rate", "Hz", prec=1, lo=0.1, hi=100, writable=True)
 trg_src = FakeRecord(1, "Trigger source", enums=["Manual", "MRF event"], writable=True)
@@ -101,6 +102,7 @@ def build():
             Edit(amp_sp),
             Value(amp_rb),
             Edit(phs_sp),
+            Value(phs_rb),
             Menu("Pulse", [Edit(pulse_w), Edit(rep_rate)]),
             Menu(
                 "Trigger",
@@ -112,6 +114,7 @@ def build():
                 ],
             ),
         ],
+        columns=2,
     )
     clocks = Menu(
         "Clocks & Timing",
@@ -145,6 +148,7 @@ def build():
             Text("Git hash", lambda: "a1b2c3d"),
             Text("Uptime", uptime),
         ],
+        columns=2,
     )
     menu = Menu(
         "Main menu",
@@ -163,6 +167,7 @@ def build():
             ),
             system,
         ],
+        columns=2,
     )
     home = Home(
         "RF Station",
