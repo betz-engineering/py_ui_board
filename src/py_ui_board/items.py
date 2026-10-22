@@ -97,11 +97,15 @@ class Edit(Value):
     long push (or back) to cancel.
 
     Numbers: step (default 10**-prec), clamped to lo/hi.
-    Turning fast multiplies the step by 10 (accelerated encoder).
     Enums (bo/mbbo records or enums=[...]): turning cycles the choices.
+
+    Acceleration: the encoder speed (ticks/s, smoothed) is estimated from the
+    ticks per frame. Above each ACCEL threshold the step is multiplied by the
+    given factor, e.g. ((15, 10), (50, 100)): > 15 ticks/s -> 10x, > 50 -> 100x.
     """
 
-    ACCEL_DT = 0.06  # s between ticks below which the step is multiplied
+    ACCEL = ((15, 10), (50, 100))  # (ticks/s, step multiplier), ascending
+    ACCEL_PAUSE = 0.25  # s without ticks after which the speed estimate restarts
 
     def __init__(self, src, label=None, step=None, lo=None, hi=None, on_write=None, **kw):
         super().__init__(src, label=label, lo=lo, hi=hi, **kw)
@@ -112,9 +116,11 @@ class Edit(Value):
         self.on_write = on_write
         self.edit_value = None
         self._t_last = 0.0
+        self._speed = 0.0
 
     def activate(self, gui):
         self.edit_value = self.src.get()
+        self._t_last = 0.0  # no acceleration on the first ticks
         return True
 
     def adjust(self, steps):
@@ -123,15 +129,31 @@ class Edit(Value):
             n = len(self.src.enums)
             self.edit_value = (int(v) + steps) % n
             return
-        now = time.monotonic()
-        mult = 10 if now - self._t_last < self.ACCEL_DT else 1
-        self._t_last = now
-        v = v + steps * self.step * mult
+        v = v + steps * self.step * self._multiplier(steps)
         if self.src.lo is not None and self.src.hi is not None and self.src.lo < self.src.hi:
             v = max(self.src.lo, min(self.src.hi, v))
         if isinstance(self.edit_value, int) and isinstance(self.step, int):
             v = int(v)
+        elif self.src.prec is not None:
+            v = round(v, self.src.prec)  # no float drift
         self.edit_value = v
+
+    def _multiplier(self, steps):
+        """step multiplier from the encoder speed. `steps` are the ticks of
+        one frame, so the speed is steps / (time since the previous frame)."""
+        now = time.monotonic()
+        dt = now - self._t_last
+        self._t_last = now
+        if dt > self.ACCEL_PAUSE:  # first ticks after a pause: no acceleration
+            self._speed = 0.0
+            return 1
+        speed = abs(steps) / max(dt, 1e-3)
+        self._speed = 0.5 * self._speed + 0.5 * speed  # smooth out frame jitter
+        mult = 1
+        for threshold, m in self.ACCEL:
+            if self._speed > threshold:
+                mult = m
+        return mult
 
     def commit(self):
         self.src.set(self.edit_value)

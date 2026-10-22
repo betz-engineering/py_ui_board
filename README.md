@@ -116,7 +116,7 @@ record, a record name, a function, or a `Source`. The keyword arguments `label`,
 |--------------------------------|----------------------------------------------------------------|
 | `Value(src)`                   | label + formatted value + unit, read only                      |
 | `Text(label, func)`            | free text (IP address, git hash, ...)                          |
-| `Edit(src, step=...)`          | editable number (clamped to limits, faster when turned quickly) or enum |
+| `Edit(src, step=...)`          | editable number (clamped to limits, step × 10 / × 100 above 15 / 50 ticks/s, see `Edit.ACCEL`) or enum |
 | `Status(label, src, ok=..., sticky=...)` | OK / FAIL / WARN indicator                           |
 | `Check(src, toggle=False)`     | check box                                                      |
 | `Action(label, func, confirm=...)` | button, optionally with a yes/no question                  |
@@ -160,7 +160,9 @@ class Bar(Item):
 
 `Gui` only needs an object with these methods (implemented by `py_ui_board.sim.UiBoard`):
 
-* `get_event_flags()` → `EV` flags (sticky bits, cleared on read)
+* `get_event_flags()` → `EV` flags (sticky bits, cleared on read). `ROT_CW` / `ROT_CCW` are ignored.
+* `get_encoder_ticks(delta=False)` → absolute encoder count (int16, wraps around). The GUI
+  computes the ticks per frame from it, so fast turns are not lost and drive the acceleration.
 * `send_fb_image(data)` → 256 * 64 bytes, 8 bit grey, row major (the 4 MSBs are shown)
 * `set_led(leda=None, ledb=None)` → colour bits 0..2 = R, G, B
 

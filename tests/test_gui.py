@@ -16,11 +16,23 @@ from py_ui_board import (
 
 
 class FakeBoard:
+    """ROT_CW / ROT_CCW in the queued events move the absolute encoder counter;
+    an int in the queue adds that many ticks in one frame."""
+
     def __init__(self):
         self.ev, self.fb, self.leds = [], None, None
+        self.enc = 0
 
     def get_event_flags(self):
-        return self.ev.pop(0) if self.ev else 0
+        ev = self.ev.pop(0) if self.ev else 0
+        if not isinstance(ev, EV):  # plain int: number of ticks this frame
+            self.enc += ev
+            return EV(0)
+        self.enc += (1 if ev & EV.ROT_CW else 0) - (1 if ev & EV.ROT_CCW else 0)
+        return ev & ~(EV.ROT_CW | EV.ROT_CCW)
+
+    def get_encoder_ticks(self, delta=False):
+        return ((self.enc + 0x8000) & 0xFFFF) - 0x8000
 
     def send_fb_image(self, fb):
         self.fb = fb
@@ -29,7 +41,7 @@ class FakeBoard:
         self.leds = (a, b)
 
 
-Edit.ACCEL_DT = 0  # no encoder acceleration in tests
+Edit.ACCEL = ()  # no encoder acceleration in tests (except test_acceleration)
 
 
 def make():
@@ -104,6 +116,39 @@ def test_clamp_and_leds():
     ok.value = 0
     run(g, b, 0)
     assert b.leds == (1, 1)
+
+
+def test_multi_tick_and_wrap():
+    g, b, sp, fired, ok = make()
+    b.enc = 0x7FFE  # counter close to the int16 limit
+    wake(g, b)
+    run(g, b, EV.ROT_CW, EV.ENC_S)  # wraps from 32767 to -32768
+    assert g.screen.title == "Main" and g.screen.sel == 0
+    run(g, b, 2)  # two ticks in one frame
+    assert g.screen.sel == 2
+    run(g, b, -2)
+    assert g.screen.sel == 0
+
+
+def test_acceleration(monkeypatch):
+    g, b, sp, fired, ok = make()
+    monkeypatch.setattr(Edit, "ACCEL", ((15, 10),))
+    edit = g.home.menu.items[1].screen.items[0]
+    t = [100.0]
+    monkeypatch.setattr(time, "monotonic", lambda: t[0])
+    edit.src.lo, edit.src.hi = -1e9, 1e9
+    edit.activate(g)
+    edit.adjust(1)  # first tick: never accelerated
+    assert abs(edit.edit_value - 1.1) < 1e-9
+    t[0] += 0.04
+    edit.adjust(1)  # 25 ticks/s raw, smoothed 12.5: below the threshold
+    assert abs(edit.edit_value - 1.2) < 1e-9
+    t[0] += 0.04
+    edit.adjust(2)  # 50 ticks/s -> smoothed 31: 10x
+    assert abs(edit.edit_value - 3.2) < 1e-9
+    t[0] += 1.0
+    edit.adjust(1)  # after a pause: 1x again
+    assert abs(edit.edit_value - 3.3) < 1e-9
 
 
 def test_softioc_record():

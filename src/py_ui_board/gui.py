@@ -17,7 +17,6 @@ from .gfx import Canvas, H, W
 from .items import Back, Item, Link, Status
 
 ENC_S, ENC_L, BACK_S = EV.ENC_S, EV.ENC_L, EV.BACK_S
-ROT_CCW, ROT_CW = EV.ROT_CCW, EV.ROT_CW
 
 
 class Screen:
@@ -25,8 +24,9 @@ class Screen:
 
     title = ""
 
-    def handle(self, gui, ev):
-        """Process event flags. Return True if consumed (long push then does not go back)."""
+    def handle(self, gui, ev, n):
+        """Process event flags `ev` and `n` encoder ticks (signed, can be more
+        than one per frame). Return True if consumed (long push then does not go back)."""
         return False
 
     def draw(self, cv, gui):
@@ -38,10 +38,6 @@ class Screen:
     def draw_title(self, cv, text):
         cv.rect(0, 0, W, 11, 3)
         cv.text(2, 0, text, 15, font=cv.bold)
-
-
-def _ticks(ev):
-    return (1 if ev & ROT_CW else 0) - (1 if ev & ROT_CCW else 0)
 
 
 class Menu(Screen):
@@ -95,8 +91,7 @@ class Menu(Screen):
     def total_rows(self):
         return (len(self.items) + self.columns - 1) // self.columns
 
-    def handle(self, gui, ev):
-        n = _ticks(ev)
+    def handle(self, gui, ev, n):
         item = self.items[self.sel] if self.sel >= 0 else None
         if self.editing:
             if n:
@@ -190,14 +185,14 @@ class Home(Menu):
     def on_enter(self, gui):
         self._t_input = -1e9
 
-    def handle(self, gui, ev):
-        if not ev & (ENC_S | ROT_CW | ROT_CCW):
+    def handle(self, gui, ev, n):
+        if not (ev & ENC_S or n):
             return False
         visible = self.cursor_visible()
         self._t_input = time.monotonic()
         if not visible:  # first input only wakes up the cursor
             return True
-        return super().handle(gui, ev)
+        return super().handle(gui, ev, n)
 
     def draw_title(self, cv, text):
         super().draw_title(cv, text)
@@ -224,8 +219,8 @@ class Confirm(Screen):
     def on_enter(self, gui):
         self.yes = False
 
-    def handle(self, gui, ev):
-        if _ticks(ev):
+    def handle(self, gui, ev, n):
+        if n % 2:
             self.yes = not self.yes
         if ev & ENC_S:
             gui.pop()
@@ -278,8 +273,8 @@ class LogView(Screen):
     def lines(self):
         return [r for r in self.handler.records if r.levelno >= self.level]
 
-    def handle(self, gui, ev):
-        self.offset = max(0, self.offset - _ticks(ev))
+    def handle(self, gui, ev, n):
+        self.offset = max(0, self.offset - n)
         if ev & ENC_S:
             i = self.LEVELS.index(self.level) if self.level in self.LEVELS else 0
             self.level = self.LEVELS[(i + 1) % len(self.LEVELS)]
@@ -328,6 +323,7 @@ class Gui:
         self._t_input = time.monotonic()
         self._last_fb = None
         self._last_leds = None
+        self._enc = None  # last absolute encoder count
 
     @property
     def screen(self):
@@ -352,19 +348,30 @@ class Gui:
             self.pop()
         self.home.on_enter(self)
 
-    def handle(self, ev):
-        if ev & ~(EV.ENC | EV.BACK):
+    def read_ticks(self):
+        """Encoder ticks since the last call, from the absolute (int16) hardware
+        counter. Can be several ticks per frame when the encoder is turned fast."""
+        enc = self.board.get_encoder_ticks(delta=False)
+        if self._enc is None:
+            self._enc = enc
+        n = ((enc - self._enc + 0x8000) & 0xFFFF) - 0x8000  # int16 wrap around
+        self._enc = enc
+        return n
+
+    def handle(self, ev, n=0):
+        ev &= ~(EV.ROT_CW | EV.ROT_CCW)  # ticks come from read_ticks()
+        if ev & ~(EV.ENC | EV.BACK) or n:
             self._t_input = time.monotonic()
         if ev & BACK_S:
             self.go_home()
             return
-        consumed = self.screen.handle(self, ev)
+        consumed = self.screen.handle(self, ev, n)
         if ev & ENC_L and not consumed:
             self.pop()
 
     def tick(self):
         ev = self.board.get_event_flags()
-        self.handle(ev)
+        self.handle(ev, self.read_ticks())
         if self.idle_timeout and time.monotonic() - self._t_input > self.idle_timeout:
             self.go_home()
             self._t_input = time.monotonic()
