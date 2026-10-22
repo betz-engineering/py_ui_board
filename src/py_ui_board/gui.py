@@ -51,9 +51,11 @@ class Menu(Screen):
     ])
     Menu("Voltages", [Value(v) for v in volts], columns=2)
 
-    With several columns, items fill the first column top to bottom
-    (a whole screen height), then the next one. The cursor follows the same
-    order. Only if all columns are full, the columns get longer and scroll.
+    One column: the list scrolls row by row (scroll bar on the right).
+    Several columns: page based. Items fill the first column top to bottom,
+    then the next one; when a page is full, the next page starts. Moving the
+    cursor past the last item of a page flips to the next page. The pages are
+    shown as dots in the title bar (filled = current page).
 
     The cursor visits every row (so read-only rows can be scrolled to);
     rows which react to a push (or have goto=screen) are highlighted
@@ -89,9 +91,34 @@ class Menu(Screen):
         return (H - self.TITLE_H) // self.ROW_H
 
     @property
-    def total_rows(self):
-        """rows per column: a full screen, more (scrolling) only if needed"""
-        return max(self.rows, (len(self.items) + self.columns - 1) // self.columns)
+    def page_size(self):
+        return self.rows * self.columns
+
+    @property
+    def pages(self):
+        return max(1, -(-len(self.items) // self.page_size))
+
+    @property
+    def page(self):
+        return max(self.sel, 0) // self.page_size if self.columns > 1 else 0
+
+    def draw_title(self, cv, text):
+        super().draw_title(cv, text)
+        if self.columns > 1 and self.pages > 1:
+            self.draw_page_dots(cv, W - 3 - self.title_right_width(cv))
+
+    def title_right_width(self, cv):
+        """width of extra content right-aligned in the title bar (e.g. clock)"""
+        return 0
+
+    def draw_page_dots(self, cv, right):
+        """page indicator dots, right aligned at x = right"""
+        d, gap = 5, 3  # dot diameter, spacing
+        x = right - self.pages * (d + gap) + gap
+        cy = (self.TITLE_H - 1) // 2
+        for p in range(self.pages):
+            cx = x + p * (d + gap) + d // 2
+            cv.circle(cx, cy, d // 2, 15, fill=p == self.page)
 
     def handle(self, gui, ev, n):
         item = self.items[self.sel] if self.sel >= 0 else None
@@ -126,33 +153,45 @@ class Menu(Screen):
 
     def draw(self, cv, gui):
         self.draw_title(cv, self.title)
+        if self.columns > 1:
+            self._draw_page(cv)
+        else:
+            self._draw_list(cv)
+
+    def _draw_item(self, cv, i, x, y, w):
+        item = self.items[i]
+        selected = i == self.sel and self.cursor_visible()
+        if selected:
+            cv.rect(x, y, w, self.ROW_H, 15, fill=item.clickable, radius=1)
+        filled = selected and item.clickable
+        cv.clip((x, y, w, self.ROW_H))
+        item.draw(cv, x + 2, y, w - 4, self.ROW_H, filled, filled and self.editing)
+        cv.clip(None)
+
+    def _draw_page(self, cv):
         rows, cols = self.rows, self.columns
-        if self.sel >= 0:  # keep selection visible
-            srow = self.sel % self.total_rows
-            self.top = max(min(self.top, srow), srow - rows + 1)
-        scroll = self.total_rows > rows
-        cw = (W - (4 if scroll else 0)) // cols
-        for r in range(min(rows, self.total_rows - self.top)):  # short menus: only rows with items
-            y = self.TITLE_H + r * self.ROW_H
-            for c in range(cols):
-                i = c * self.total_rows + self.top + r  # columns fill top to bottom
-                if i >= len(self.items):
-                    continue
-                x = c * cw
-                item = self.items[i]
-                selected = i == self.sel and self.cursor_visible()
-                if selected:
-                    cv.rect(x, y, cw - 1, self.ROW_H, 15, fill=item.clickable, radius=1)
-                filled = selected and item.clickable
-                cv.clip((x, y, cw - 1, self.ROW_H))
-                item.draw(cv, x + 2, y, cw - 5, self.ROW_H, filled, filled and self.editing)
-                cv.clip(None)
+        cw = W // cols
+        first = self.page * self.page_size
+        for c in range(cols):
+            for r in range(rows):
+                i = first + c * rows + r  # columns fill top to bottom
+                if i < len(self.items):
+                    self._draw_item(cv, i, c * cw, self.TITLE_H + r * self.ROW_H, cw - 1)
         for c in range(1, cols):
             cv.vline(c * cw - 1, self.TITLE_H, H - 1, 3)
+
+    def _draw_list(self, cv):
+        rows = self.rows
+        if self.sel >= 0:  # keep selection visible
+            self.top = max(min(self.top, self.sel), self.sel - rows + 1)
+        scroll = len(self.items) > rows
+        w = W - (4 if scroll else 0) - 1
+        for r in range(min(rows, len(self.items) - self.top)):
+            self._draw_item(cv, self.top + r, 0, self.TITLE_H + r * self.ROW_H, w)
         if scroll:  # scroll bar
             total = H - self.TITLE_H
-            bh = max(4, total * rows // self.total_rows)
-            by = self.TITLE_H + (total - bh) * self.top // (self.total_rows - rows)
+            bh = max(4, total * rows // len(self.items))
+            by = self.TITLE_H + (total - bh) * self.top // (len(self.items) - rows)
             cv.vline(W - 2, self.TITLE_H, H - 1, 3)
             cv.rect(W - 3, by, 3, bh, 12)
 
@@ -198,7 +237,14 @@ class Home(Menu):
 
     def draw_title(self, cv, text):
         super().draw_title(cv, text)
-        cv.text(0, 0, time.strftime("%H:%M:%S"), 15, font=cv.bold, align="right", width=W - 2, height=self.TITLE_H - 1)
+        cv.text(0, 0, self._clock(), 15, font=cv.bold, align="right", width=W - 2, height=self.TITLE_H - 1)
+
+    @staticmethod
+    def _clock():
+        return time.strftime("%H:%M:%S")
+
+    def title_right_width(self, cv):
+        return cv.text_width(self._clock(), cv.bold) + 6
 
     def health(self):
         """Worst state of all Status rows: True / None (warning) / False"""

@@ -167,6 +167,26 @@ def test_short_two_column_menu():
     assert xs["Back"] > xs["item0"]
 
 
+def test_two_column_pages():
+    """> 1 column: page based, the cursor flips pages, columns never scroll separately"""
+    items = [Value(FakeRecord(i, f"item{i}")) for i in range(10)]
+    m = Menu("Paged", items, columns=2)  # 10 items + Back, 8 per page -> 2 pages
+    assert (m.page_size, m.pages, m.page) == (8, 2, 0)
+    drawn = []
+    for it in m.items:
+        it.draw = lambda cv, x, y, w, h, sel, ed, it=it: drawn.append(it.label)
+    g, b, *_ = make()
+    m.draw(g.cv, g)
+    assert drawn == [f"item{i}" for i in range(8)]  # first page: items 0..7 only
+    m.handle(g, EV(0), 8)  # past the last item of page 1
+    assert m.page == 1
+    drawn.clear()
+    m.draw(g.cv, g)
+    assert drawn == ["item8", "item9", "Back"]
+    m.handle(g, EV(0), -1)
+    assert m.page == 0
+
+
 def test_softioc_record():
     from softioc import builder
 

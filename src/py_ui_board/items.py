@@ -224,7 +224,7 @@ class Status(Item):
         tw = cv.text_width(txt, cv.bold) + iw + 3
         if s is True:
             cv.icon(x + w - tw, y, icon, c, height=h)
-            cv.text(x + w - tw + iw + 3, y, txt, c, font=cv.bold, height=h)
+            cv.text(x + w - tw + iw + 3, y, txt, c, font=cv.font, height=h)
         else:  # draw bad states inverted, so they stand out
             cv.rect(x + w - tw - 4, y, tw + 4, h, c)
             cv.icon(x + w - tw - 2, y, icon, 15 - c, height=h)

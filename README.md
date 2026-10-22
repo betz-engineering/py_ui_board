@@ -129,7 +129,7 @@ Screens (`py_ui_board.gui`):
 
 | Screen                          | Description                                              |
 |---------------------------------|----------------------------------------------------------|
-| `Menu(title, items, columns=1)` | scrollable list; columns fill top to bottom; a `Screen` in `items` becomes a sub menu row |
+| `Menu(title, items, columns=1)` | 1 column: scrolling list; more columns: pages (columns fill top to bottom, page dots in the title bar); a `Screen` in `items` becomes a sub menu row |
 | `Home(title, items, menu)`      | status overview, 2 columns, default and idle screen      |
 | `LogView(title)`                | python `logging` viewer: turn to scroll, push to change the level filter |
 | `Confirm(question, func)`       | yes / no dialog                                          |
