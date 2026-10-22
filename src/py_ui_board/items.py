@@ -52,7 +52,7 @@ class Separator(Item):
     focusable = False
 
     def draw(self, cv, x, y, w, h, selected, editing):
-        tw = cv.text(x, y, self.label, 8, font=cv.font, height=h)
+        tw = cv.text(x, y, self.label, 8, font=cv.small, height=h)
         cv.hline(x + tw + 4 if tw else x, x + w, y + h // 2, 4)
 
 
