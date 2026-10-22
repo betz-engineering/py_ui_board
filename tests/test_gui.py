@@ -151,6 +151,22 @@ def test_acceleration(monkeypatch):
     assert abs(edit.edit_value - 3.3) < 1e-9
 
 
+def test_short_two_column_menu():
+    """fewer items than screen rows: each item is drawn only once"""
+    items = [Value(FakeRecord(i, f"item{i}")) for i in range(4)]
+    m = Menu("Short", items, columns=2)  # 4 items + Back: first column full (4 rows), Back right
+    drawn = []
+    for it in m.items:
+        it.draw = lambda cv, x, y, w, h, sel, ed, it=it: drawn.append((it.label, x, y))
+    g, b, *_ = make()
+    m.draw(g.cv, g)
+    labels = [d[0] for d in drawn]
+    assert sorted(labels) == sorted(it.label for it in m.items)  # no duplicates
+    xs = {label: x for label, x, y in drawn}
+    assert len({xs[f"item{i}"] for i in range(4)}) == 1  # first column filled completely
+    assert xs["Back"] > xs["item0"]
+
+
 def test_softioc_record():
     from softioc import builder
 

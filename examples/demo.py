@@ -136,6 +136,7 @@ def build():
             Check(FakeRecord(0, "Test toggle", writable=True), toggle=True),
             Action("Reset interlock", ilk_reset, confirm="Reset interlock?"),
         ],
+        columns=2,
     )
     system = Menu(
         "System",

@@ -51,8 +51,9 @@ class Menu(Screen):
     ])
     Menu("Voltages", [Value(v) for v in volts], columns=2)
 
-    With several columns, items fill the first column top to bottom, then
-    the next one. The cursor follows the same order.
+    With several columns, items fill the first column top to bottom
+    (a whole screen height), then the next one. The cursor follows the same
+    order. Only if all columns are full, the columns get longer and scroll.
 
     The cursor visits every row (so read-only rows can be scrolled to);
     rows which react to a push (or have goto=screen) are highlighted
@@ -89,7 +90,8 @@ class Menu(Screen):
 
     @property
     def total_rows(self):
-        return (len(self.items) + self.columns - 1) // self.columns
+        """rows per column: a full screen, more (scrolling) only if needed"""
+        return max(self.rows, (len(self.items) + self.columns - 1) // self.columns)
 
     def handle(self, gui, ev, n):
         item = self.items[self.sel] if self.sel >= 0 else None
@@ -130,7 +132,7 @@ class Menu(Screen):
             self.top = max(min(self.top, srow), srow - rows + 1)
         scroll = self.total_rows > rows
         cw = (W - (4 if scroll else 0)) // cols
-        for r in range(rows):
+        for r in range(min(rows, self.total_rows - self.top)):  # short menus: only rows with items
             y = self.TITLE_H + r * self.ROW_H
             for c in range(cols):
                 i = c * self.total_rows + self.top + r  # columns fill top to bottom
