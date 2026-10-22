@@ -24,7 +24,7 @@ class Item:
 
     def draw(self, cv, x, y, w, h, selected, editing):
         """Draw the row. Colours are already inverted by Menu if selected."""
-        cv.text(x, y, self.label, self.fg(selected))
+        cv.text(x, y, self.label, self.fg(selected), height=h)
 
     @staticmethod
     def fg(selected):
@@ -52,7 +52,7 @@ class Separator(Item):
     focusable = False
 
     def draw(self, cv, x, y, w, h, selected, editing):
-        tw = cv.text(x, y, self.label, 8, font=cv.small)
+        tw = cv.text(x, y, self.label, 8, font=cv.font, height=h)
         cv.hline(x + tw + 4 if tw else x, x + w, y + h // 2, 4)
 
 
@@ -79,9 +79,9 @@ class Value(Item):
     def draw(self, cv, x, y, w, h, selected, editing):
         c = self.fg(selected)
         vt = self.value_text()
-        vw = cv.text(x, y, vt, c, align="right", width=w)
+        vw = cv.text(x, y, vt, c, align="right", width=w, height=h)
         cv.clip((x, y, w - vw - 4, h))
-        cv.text(x, y, self.label, c)
+        cv.text(x, y, self.label, c, height=h)
         cv.clip(None)
 
 
@@ -169,11 +169,15 @@ class Edit(Value):
             return super().draw(cv, x, y, w, h, selected, editing)
         # editing: normal label, value inverted with arrows
         c = self.fg(selected)
-        vt = "◂ " + self.value_text(self.edit_value) + " ▸"
-        vw = cv.text_width(vt)
-        cv.text(x, y, self.label, c)
-        cv.rect(x + w - vw - 4, y - 1, vw + 4, h, 15 if selected else 0)
-        cv.text(x + w - vw - 2, y, vt, 0 if selected else 15)
+        vt = self.value_text(self.edit_value)
+        aw = cv.icon_width("caret_left") + 2
+        vw = cv.text_width(vt) + 2 * aw
+        cv.text(x, y, self.label, c, height=h)
+        bg, fg = (0, 15) if selected else (15, 0)  # inverted against the row
+        cv.rect(x + w - vw - 4, y, vw + 4, h, bg)
+        cv.icon(x + w - vw - 2, y, "caret_left", fg, height=h)
+        cv.text(x + w - vw - 2 + aw, y, vt, fg, height=h)
+        cv.icon(x + w - aw + 1, y, "caret_right", fg, height=h)
 
 
 class Status(Item):
@@ -215,13 +219,19 @@ class Status(Item):
         c = self.fg(selected)
         s = self.state()
         txt = {True: self.texts[0], False: self.texts[1], None: self.texts[2]}[s]
-        tw = cv.text_width(txt, cv.bold)
+        icon = {True: "ok", False: "fail", None: "warn"}[s]
+        iw = cv.icon_width(icon)
+        tw = cv.text_width(txt, cv.bold) + iw + 3
         if s is True:
-            cv.text(x + w - tw, y, txt, c, font=cv.bold)
+            cv.icon(x + w - tw, y, icon, c, height=h)
+            cv.text(x + w - tw + iw + 3, y, txt, c, font=cv.bold, height=h)
         else:  # draw bad states inverted, so they stand out
-            cv.rect(x + w - tw - 4, y - 1, tw + 4, h, c)
-            cv.text(x + w - tw - 2, y, txt, 15 - c, font=cv.bold)
-        cv.text(x, y, self.label + (" *" if self.sticky and self.latched else ""), c)
+            cv.rect(x + w - tw - 4, y, tw + 4, h, c)
+            cv.icon(x + w - tw - 2, y, icon, 15 - c, height=h)
+            cv.text(x + w - tw + iw + 1, y, txt, 15 - c, font=cv.bold, height=h)
+        cv.clip((x, y, w - tw - 6, h))
+        cv.text(x, y, self.label + (" *" if self.sticky and self.latched else ""), c, height=h)
+        cv.clip(None)
 
 
 class Check(Item):
@@ -240,13 +250,12 @@ class Check(Item):
 
     def draw(self, cv, x, y, w, h, selected, editing):
         c = self.fg(selected)
-        s = h - 3
-        bx = x + w - s - 1
-        cv.rect(bx, y, s, s, c, fill=False)
         if self.src.get():
-            cv.line(bx + 2, y + s // 2, bx + s // 2 - 1, y + s - 3, c, 2)
-            cv.line(bx + s // 2 - 1, y + s - 3, bx + s - 3, y + 2, c, 2)
-        cv.text(x, y, self.label, c)
+            cv.icon(x, y, "box_checked", c, align="right", width=w, height=h)
+        else:  # the solid font has no empty box
+            bw = cv.icon_width("box_checked")
+            cv.rect(x + w - bw, y + (h - bw + 1) // 2, bw, bw, c, fill=False, radius=2)
+        cv.text(x, y, self.label, c, height=h)
 
 
 class Action(Item):
@@ -268,7 +277,8 @@ class Action(Item):
         return False
 
     def draw(self, cv, x, y, w, h, selected, editing):
-        cv.text(x, y, "▶ " + self.label, self.fg(selected))
+        iw = cv.icon(x, y, "play", self.fg(selected), height=h)
+        cv.text(x + iw + 4, y, self.label, self.fg(selected), height=h)
 
 
 class Link(Item):
@@ -284,8 +294,8 @@ class Link(Item):
 
     def draw(self, cv, x, y, w, h, selected, editing):
         c = self.fg(selected)
-        cv.text(x, y, self.label, c)
-        cv.text(x, y, "›", c, font=cv.bold, align="right", width=w)
+        cv.text(x, y, self.label, c, height=h)
+        cv.icon(x, y, "right", c, align="right", width=w, height=h)
 
 
 class Back(Item):
@@ -299,4 +309,5 @@ class Back(Item):
         return False
 
     def draw(self, cv, x, y, w, h, selected, editing):
-        cv.text(x, y, "‹ " + self.label, self.fg(selected))
+        iw = cv.icon(x, y, "left", self.fg(selected), height=h)
+        cv.text(x + iw + 4, y, self.label, self.fg(selected), height=h)

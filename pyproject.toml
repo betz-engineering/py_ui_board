@@ -7,7 +7,7 @@ name = "py_ui_board"
 dynamic = ["version"]
 description = "Menu / widget GUI for the ui_board (256x64 greyscale OLED, LEDs, rotary encoder) with SDL simulator"
 readme = "README.md"
-license-files = ["src/py_ui_board/fonts/LICENSE-DejaVu.txt"]
+license-files = ["src/py_ui_board/fonts/LICENSES.md", "src/py_ui_board/fonts/LICENSE-lemon-GPL-3.0.txt"]
 requires-python = ">=3.10"
 dependencies = ["pygame-ce>=2.4"]
 

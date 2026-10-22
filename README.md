@@ -134,10 +134,30 @@ Screens (`py_ui_board.gui`):
 | `LogView(title)`                | python `logging` viewer: turn to scroll, push to change the level filter |
 | `Confirm(question, func)`       | yes / no dialog                                          |
 
+### Fonts and icons
+
+Fonts bundled with the package. Pixel fonts are drawn without antialiasing, vector fonts (icons) with it:
+
+| `Canvas` attribute | Font                                   | Used for                       |
+|--------------------|----------------------------------------|--------------------------------|
+| `cv.font`          | PixeloidSans, 9 px                     | default, menu rows             |
+| `cv.bold`          | PixeloidSans Bold, 9 px                | titles, status texts           |
+| `cv.mono`          | PixeloidMono, 9 px                     | monospaced output (aligned numbers) |
+| `cv.small`         | lemon, 10 px                           | log viewer                     |
+| `cv.icons`         | Font Awesome 7 Free Solid, 9 px        | `cv.icon(x, y, name)`          |
+
+Pass `height=` to `cv.text()` / `cv.icon()` to centre the capital letters vertically in a box
+(e.g. a 13 px menu row or the title bar).
+
+Icon names are listed in `py_ui_board.gfx.ICONS` (`ok`, `fail`, `warn`, `right`, `left`,
+`home`, `gear`, `bolt`, `wifi`, ...); any Font Awesome code point works too.
+See `src/py_ui_board/fonts/LICENSES.md` for the font licences.
+
 ### Custom widgets
 
 Subclass `Item` (a menu row) or `Screen` (full screen) and draw with the `Canvas`
-(`text`, `rect`, `line`, `circle`, ...; colours are grey levels 0..15):
+(`text`, `icon`, `rect`, `line`, `circle`, ...; colours are grey levels 0..15).
+A menu row is `h` = 13 px high:
 
 ```python
 from py_ui_board import Item
@@ -150,7 +170,7 @@ class Bar(Item):
         self.selectable = False
 
     def draw(self, cv, x, y, w, h, selected, editing):
-        cv.text(x, y, self.label, self.fg(selected))
+        cv.text(x, y, self.label, self.fg(selected), height=h)
         bw = int((w // 2) * min(1.0, self.func() / self.full))
         cv.rect(x + w // 2, y + 2, w // 2, h - 4, 4, fill=False)
         cv.rect(x + w // 2, y + 2, bw, h - 4, 12)

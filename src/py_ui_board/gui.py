@@ -23,6 +23,7 @@ class Screen:
     """Base class of a full screen view"""
 
     title = ""
+    TITLE_H = 12
 
     def handle(self, gui, ev, n):
         """Process event flags `ev` and `n` encoder ticks (signed, can be more
@@ -36,8 +37,8 @@ class Screen:
         pass
 
     def draw_title(self, cv, text):
-        cv.rect(0, 0, W, 11, 3)
-        cv.text(2, 0, text, 15, font=cv.bold)
+        cv.rect(0, 0, W, self.TITLE_H - 1, 3)
+        cv.text(2, 0, text, 15, font=cv.bold, height=self.TITLE_H - 1)
 
 
 class Menu(Screen):
@@ -58,7 +59,6 @@ class Menu(Screen):
     filled, read-only rows with an outline. A "Back" row is appended unless back=False.
     """
 
-    TITLE_H = 12
     ROW_H = 13
 
     def __init__(self, title, items, columns=1, back=True):
@@ -140,10 +140,10 @@ class Menu(Screen):
                 item = self.items[i]
                 selected = i == self.sel and self.cursor_visible()
                 if selected:
-                    cv.rect(x, y, cw - 1, self.ROW_H, 15, fill=item.clickable, radius=2)
+                    cv.rect(x, y, cw - 1, self.ROW_H, 15, fill=item.clickable, radius=1)
                 filled = selected and item.clickable
                 cv.clip((x, y, cw - 1, self.ROW_H))
-                item.draw(cv, x + 2, y + 1, cw - 5, self.ROW_H - 1, filled, filled and self.editing)
+                item.draw(cv, x + 2, y, cw - 5, self.ROW_H, filled, filled and self.editing)
                 cv.clip(None)
         for c in range(1, cols):
             cv.vline(c * cw - 1, self.TITLE_H, H - 1, 3)
@@ -196,7 +196,7 @@ class Home(Menu):
 
     def draw_title(self, cv, text):
         super().draw_title(cv, text)
-        cv.text(0, 0, time.strftime("%H:%M:%S"), 15, font=cv.bold, align="right", width=W - 2)
+        cv.text(0, 0, time.strftime("%H:%M:%S"), 15, font=cv.bold, align="right", width=W - 2, height=self.TITLE_H - 1)
 
     def health(self):
         """Worst state of all Status rows: True / None (warning) / False"""
@@ -230,12 +230,12 @@ class Confirm(Screen):
 
     def draw(self, cv, gui):
         cv.rect(16, 6, W - 32, H - 12, 15, fill=False, radius=4)
-        cv.text(0, 14, self.title, 15, font=cv.bold, align="center", width=W)
+        cv.text(0, 12, self.title, 15, font=cv.bold, align="center", width=W, height=13)
         for k, (txt, val) in enumerate((("No", False), ("Yes", True))):
             x = W // 2 - 60 + k * 70
             if self.yes == val:
                 cv.rect(x, 36, 50, 14, 15, radius=3)
-            cv.text(x, 37, txt, 0 if self.yes == val else 15, align="center", width=50)
+            cv.text(x, 36, txt, 0 if self.yes == val else 15, align="center", width=50, height=14)
 
 
 class LogHandler(logging.Handler):
@@ -258,6 +258,7 @@ class LogView(Screen):
     log = LogView("Log")            # attaches a LogHandler to the root logger
     """
 
+    LINE_H = 10
     LEVELS = [logging.DEBUG, logging.INFO, logging.WARNING, logging.ERROR]
     LETTER = {logging.DEBUG: "D", logging.INFO: "I", logging.WARNING: "W", logging.ERROR: "E", logging.CRITICAL: "C"}
 
@@ -283,22 +284,26 @@ class LogView(Screen):
 
     def draw(self, cv, gui):
         lines = self.lines()
-        rows = (H - 12) // 10
+        lh = self.LINE_H
+        rows = (H - self.TITLE_H) // lh
         self.offset = min(self.offset, max(0, len(lines) - rows))
         self.draw_title(cv, f"{self.title}  ≥{logging.getLevelName(self.level)}")
-        cv.text(0, 0, f"{len(lines)}", 15, font=cv.bold, align="right", width=W - 2)
+        cv.text(0, 0, f"{len(lines)}", 15, font=cv.bold, align="right", width=W - 2, height=self.TITLE_H - 1)
         end = len(lines) - self.offset
+        f = cv.small
+        lw = cv.text_width("W", f) + 3  # width of the level letter box
         for r, rec in enumerate(lines[max(0, end - rows) : end]):
-            y = 12 + r * 10
+            y = self.TITLE_H + r * lh
             ts = time.strftime("%d %H:%M:%S", time.localtime(rec.created))
             c = 15 if rec.levelno >= logging.WARNING else 10
+            letter = self.LETTER.get(rec.levelno, "?")
             if rec.levelno >= logging.ERROR:
-                cv.rect(0, y, 7, 10, 15)
-                cv.text(1, y, self.LETTER.get(rec.levelno, "?"), 0, font=cv.small)
+                cv.rect(0, y, lw, lh, 15)
+                cv.text(0, y, letter, 0, font=f, align="center", width=lw, height=lh)
             else:
-                cv.text(1, y, self.LETTER.get(rec.levelno, "?"), c, font=cv.small)
-            tw = cv.text(9, y, ts, 7, font=cv.small)
-            cv.text(13 + tw, y, rec.getMessage(), c, font=cv.small)
+                cv.text(0, y, letter, c, font=f, align="center", width=lw, height=lh)
+            tw = cv.text(lw + 2, y, ts, 7, font=f, height=lh)
+            cv.text(lw + 6 + tw, y, rec.getMessage(), c, font=f, height=lh)
 
 
 class Gui:
@@ -312,14 +317,14 @@ class Gui:
           Default: LED A (1U) / LED (legacy) shows Home.health().
     """
 
-    def __init__(self, board, home, idle_timeout=120, fps=25, leds=None, font_size=10):
+    def __init__(self, board, home, idle_timeout=120, fps=25, leds=None):
         self.board = board
         self.home = home
         self.stack = [home]
         self.idle_timeout = idle_timeout
         self.period = 1 / fps
         self.leds = leds if leds is not None else self.default_leds
-        self.cv = Canvas(font_size)
+        self.cv = Canvas()
         self._t_input = time.monotonic()
         self._last_fb = None
         self._last_leds = None
