@@ -21,8 +21,8 @@ Dependencies: `pygame-ce`. `softioc` is optional (`pip install "py_ui_board[soft
 ## Try it
 
 ```bash
-py-ui-board-demo            # ui_board_1u
-py-ui-board-demo --legacy   # ui_board
+python examples/demo.py            # ui_board_1u
+python examples/demo.py --legacy   # ui_board
 ```
 
 Simulator keys:
@@ -30,21 +30,11 @@ Simulator keys:
 | Key        | Function                        |
 |------------|---------------------------------|
 | Left/Right | turn the encoder (also: mouse wheel) |
-| Up/Down    | push the encoder                |
-| Backspace  | back button (`ui_board_1u` only) |
-
-## Navigation
-
-| Input          | Action                                                     |
-|----------------|------------------------------------------------------------|
-| turn           | move the cursor / change the value while editing           |
-| short push     | open / activate the row; start and confirm an edit         |
-| long push      | one level back (cancels an edit)                           |
-| back button    | straight to the home screen                                |
-| idle timeout   | back to the home screen                                    |
+| Down    | push the encoder. Selects items. Long push = cancel / go back 1 level |
+| Up  | back button (`ui_board_1u` only). Short push = go back. Long push = go home |
 
 
-## Example
+## Example code
 
 ```python
 from softioc import asyncio_dispatcher, builder, softioc  # optional, any function works as a value source
@@ -151,9 +141,6 @@ Fonts bundled with the package. Pixel fonts are drawn without antialiasing, vect
 | `cv.small`         | lemon, 10 px                           | log viewer                     |
 | `cv.icons`         | Font Awesome 7 Free Solid, 9 px        | `cv.icon(x, y, name)`          |
 
-Pass `height=` to `cv.text()` / `cv.icon()` to centre the capital letters vertically in a box
-(e.g. a 13 px menu row or the title bar).
-
 Icon names are listed in `py_ui_board.gfx.ICONS` (`ok`, `fail`, `warn`, `right`, `left`,
 `home`, `gear`, `bolt`, `wifi`, ...); any Font Awesome code point works too.
 See `src/py_ui_board/fonts/LICENSES.md` for the font licences.
@@ -193,11 +180,3 @@ class Bar(Item):
   computes the ticks per frame from it, so fast turns are not lost and drive the acceleration.
 * `send_fb_image(data)` → 256 * 64 bytes, 8 bit grey, row major (the 4 MSBs are shown)
 * `set_led(leda=None, ledb=None)` → colour bits 0..2 = R, G, B
-
-## Development
-
-```bash
-pip install -e ".[dev]"
-ruff check . && ruff format --check .
-pytest
-```
