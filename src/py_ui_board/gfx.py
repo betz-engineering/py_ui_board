@@ -32,6 +32,7 @@ ICONS = {
     "caret_left": "\uf0d9",
     "caret_right": "\uf0da",
     "play": "\uf04b",
+    "pause": "\uf04c",
     "home": "\uf015",
     "box": "\uf0c8",  # square
     "box_checked": "\uf14a",  # square-check
@@ -75,7 +76,7 @@ class Canvas:
         self.mono = load_font("PixeloidMono.otf", 9, antialiased=False)
         self.small = load_font("lemon.bdf", 10, antialiased=False)  # for log window
 
-        self.icons = load_font("FontAwesome7Free-Solid-900.otf", 10)
+        self.icons = load_font("FontAwesome7Free-Solid-900.otf", 9)
 
     # ---------------------------------------------------------------- basics
     def clear(self, c=0):

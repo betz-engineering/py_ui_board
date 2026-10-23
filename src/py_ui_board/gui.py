@@ -323,8 +323,15 @@ class LogHandler(logging.Handler):
 
 
 class LogView(Screen):
-    """Scrollable log viewer. Turn to scroll (newest at the bottom), push to
-    cycle the level filter.
+    """Scrollable log viewer, newest entry at the bottom.
+
+    Turn to scroll. At the bottom (newest entry shown) the view follows new
+    entries ("LIVE"); scrolled back, it stays on the shown entries (pause
+    icon + number of newer lines). A scroll bar shows the position.
+
+    The level filter in the title is edited like an Edit value: dotted
+    underline = editable, push = edit mode (arrows), turn = change,
+    push = apply, long push / back = cancel.
 
     log = LogView("Log")            # attaches a LogHandler to the root logger
     """
@@ -340,30 +347,80 @@ class LogView(Screen):
             (logger or logging.getLogger()).addHandler(handler)
         self.handler = handler
         self.level = level
-        self.offset = 0  # lines scrolled up from the newest
+        self.anchor = None  # last shown record when scrolled back, None = follow newest
+        self.edit_level = None  # level while editing the filter, None = not editing
+
+    @property
+    def rows(self):
+        return (H - self.TITLE_H) // self.LINE_H
 
     def lines(self):
         return [r for r in self.handler.records if r.levelno >= self.level]
 
+    def _end(self, lines):
+        """index after the last shown line"""
+        if self.anchor is None:
+            return len(lines)
+        try:
+            return lines.index(self.anchor) + 1
+        except ValueError:  # anchor dropped out of the buffer: oldest lines
+            return min(self.rows, len(lines))
+
+    def scroll(self, n):
+        """scroll by n lines (positive = towards newer)"""
+        lines = self.lines()
+        end = max(min(self.rows, len(lines)), min(len(lines), self._end(lines) + n))
+        self.anchor = None if end >= len(lines) else lines[end - 1]
+
     def handle(self, gui, ev, n):
-        self.offset = max(0, self.offset - n)
+        if self.edit_level is not None:  # editing the level filter
+            if n:
+                i = self.LEVELS.index(self.edit_level)
+                self.edit_level = self.LEVELS[max(0, min(len(self.LEVELS) - 1, i + n))]
+            if ev & EV.ENC_S:
+                self.level, self.edit_level, self.anchor = self.edit_level, None, None
+            if ev & (EV.ENC_L | EV.BACK_S):
+                self.edit_level = None  # cancel
+                return True
+            return False
+        if n:
+            self.scroll(n)
         if ev & EV.ENC_S:
-            i = self.LEVELS.index(self.level) if self.level in self.LEVELS else 0
-            self.level = self.LEVELS[(i + 1) % len(self.LEVELS)]
-            self.offset = 0
+            self.edit_level = self.level if self.level in self.LEVELS else self.LEVELS[0]
         return False
+
+    def draw_title(self, cv, text):
+        super().draw_title(cv, text)
+        th = self.TITLE_H - 1
+        x = cv.text_width(text, cv.bold) + 10
+        name = logging.getLevelName(self.edit_level if self.edit_level is not None else self.level)
+        nw = cv.text_width(name, cv.bold)
+        if self.edit_level is not None:  # edit mode: arrows around the level
+            aw = cv.icon_width("caret_left") + 2
+            cv.icon(x, 0, "caret_left", 15, height=th)
+            cv.text(x + aw, 0, name, 15, font=cv.bold, height=th)
+            cv.icon(x + aw + nw + 2, 0, "caret_right", 15, height=th)
+        else:  # dotted underline = editable
+            cv.text(x, 0, name, 15, font=cv.bold, height=th)
+            for ux in range(x, x + nw, 2):
+                cv.hline(ux, ux, th - 1, 10)
 
     def draw(self, cv, gui):
         lines = self.lines()
-        lh = self.LINE_H
-        rows = (H - self.TITLE_H) // lh
-        self.offset = min(self.offset, max(0, len(lines) - rows))
-        self.draw_title(cv, f"{self.title}  ≥{logging.getLevelName(self.level)}")
-        cv.text(0, 0, f"{len(lines)}", 15, font=cv.bold, align="right", width=W - 2, height=self.TITLE_H - 1)
-        end = len(lines) - self.offset
+        lh, rows = self.LINE_H, self.rows
+        end = self._end(lines)
+        start = max(0, end - rows)
+        self.draw_title(cv, self.title)
+        th = self.TITLE_H - 1
+        if self.anchor is None:
+            cv.text(0, 0, "LIVE", 15, font=cv.bold, align="right", width=W - 2, height=th)
+        else:  # paused: number of newer lines below the view
+            tw = cv.text(0, 0, f"+{len(lines) - end}", 15, font=cv.bold, align="right", width=W - 2, height=th)
+            cv.icon(W - 2 - tw - 3 - cv.icon_width("pause"), 0, "pause", 15, height=th)
         f = cv.small
         lw = cv.text_width("W", f) + 3  # width of the level letter box
-        for r, rec in enumerate(lines[max(0, end - rows) : end]):
+        tw_max = W - 5  # room for the scroll bar
+        for r, rec in enumerate(lines[start:end]):
             y = self.TITLE_H + r * lh
             ts = time.strftime("%d %H:%M:%S", time.localtime(rec.created))
             c = 15 if rec.levelno >= logging.WARNING else 10
@@ -373,8 +430,16 @@ class LogView(Screen):
                 cv.text(0, y, letter, 0, font=f, align="center", width=lw, height=lh)
             else:
                 cv.text(0, y, letter, c, font=f, align="center", width=lw, height=lh)
+            cv.clip((0, y, tw_max, lh))
             tw = cv.text(lw + 2, y, ts, 7, font=f, height=lh)
             cv.text(lw + 6 + tw, y, rec.getMessage(), c, font=f, height=lh)
+            cv.clip(None)
+        if len(lines) > rows:  # scroll bar
+            total = H - self.TITLE_H
+            bh = max(4, total * rows // len(lines))
+            by = self.TITLE_H + (total - bh) * start // (len(lines) - rows)
+            cv.vline(W - 2, self.TITLE_H, H - 1, 3)
+            cv.rect(W - 3, by, 3, bh, 12)
 
 
 class Gui:

@@ -256,6 +256,51 @@ def test_permit():
     Permit(ok, "RO").draw(g.cv, 0, 12, 120, 13, False, False)
 
 
+def test_logview_scroll_and_level():
+    import logging
+
+    from py_ui_board import LogHandler, LogView
+
+    h = LogHandler()
+    lg = logging.getLogger("test_logview")
+    lg.propagate = False
+    lg.setLevel(logging.DEBUG)
+    lg.addHandler(h)
+    v = LogView("Log", handler=h)
+    for i in range(10):
+        lg.info("msg %d", i)
+    g, *_ = make()
+
+    def shown():
+        lines = v.lines()
+        end = v._end(lines)
+        return [r.getMessage() for r in lines[max(0, end - v.rows) : end]]
+
+    assert v.anchor is None and shown()[-1] == "msg 9"  # live
+    v.handle(g, EV(0), -3)  # scroll back
+    assert v.anchor is not None and shown()[-1] == "msg 6"
+    lg.info("msg 10")
+    assert shown()[-1] == "msg 6"  # no auto-scroll while scrolled back
+    v.handle(g, EV(0), 100)  # back to the bottom
+    assert v.anchor is None and shown()[-1] == "msg 10"
+    lg.info("msg 11")
+    assert shown()[-1] == "msg 11"  # live again
+    v.handle(g, EV(0), -100)
+    assert shown()[0] == "msg 0"  # top is clamped
+
+    # level filter: push = edit, turn = change, long push = cancel, push = apply
+    v.handle(g, EV.ENC_S, 0)
+    assert v.edit_level == logging.INFO
+    v.handle(g, EV(0), 1)
+    assert v.edit_level == logging.WARNING and v.level == logging.INFO
+    assert v.handle(g, EV.ENC_L, 0) is True and v.edit_level is None and v.level == logging.INFO
+    v.handle(g, EV.ENC_S, 0)
+    v.handle(g, EV(0), 1)
+    v.handle(g, EV.ENC_S, 0)
+    assert v.level == logging.WARNING and v.edit_level is None and v.anchor is None
+    v.draw(g.cv, g)  # smoke test
+
+
 def test_antialiased_shape_cache():
     from py_ui_board import Canvas
 
