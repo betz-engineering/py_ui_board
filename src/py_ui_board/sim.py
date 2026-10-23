@@ -54,8 +54,8 @@ class _Button:
 # keyboard mapping
 KEYS_CW = (pygame.K_RIGHT,)
 KEYS_CCW = (pygame.K_LEFT,)
-KEYS_ENC = (pygame.K_UP, pygame.K_DOWN)
-KEYS_BACK = (pygame.K_BACKSPACE,)
+KEYS_ENC = (pygame.K_DOWN,)
+KEYS_BACK = (pygame.K_UP, pygame.K_BACKSPACE)
 
 
 class UiBoard:
@@ -75,8 +75,8 @@ class UiBoard:
         pygame.init()
         pygame.key.set_repeat(250, 40)
         s = scale
-        self._margin = 8 * s
-        self._led_area = 52 * s
+        self._margin = 10 * s
+        self._led_area = 64 * s
         w = OLED_W * s + 2 * self._margin + self._led_area
         h = OLED_H * s + 2 * self._margin
         title = "ui_board (legacy)" if legacy else "ui_board_1u"
@@ -143,7 +143,7 @@ class UiBoard:
             leds = [("A", self._led_rgb(self._leda)), ("B", self._led_rgb(self._ledb))]
         y = m + OLED_H * s // 2
         for i, (name, rgb) in enumerate(leds):
-            x = m + self._led_area * (2 * i + 1) // 4
+            x = self._led_area * (2 * i + 1) // 4
             pygame.draw.circle(win, (20, 20, 20), (x, y), 7 * s)
             pygame.draw.circle(win, rgb, (x, y), 5 * s)
             t = self._font.render(name, True, (200, 200, 200))

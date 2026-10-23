@@ -16,8 +16,6 @@ from .events import EV
 from .gfx import Canvas, H, W
 from .items import Back, Item, Link, Status
 
-ENC_S, ENC_L, BACK_S = EV.ENC_S, EV.ENC_L, EV.BACK_S
-
 
 class Screen:
     """Base class of a full screen view"""
@@ -25,7 +23,7 @@ class Screen:
     title = ""
     TITLE_H = 12
 
-    def handle(self, gui, ev, n):
+    def handle(self, gui, ev, n) -> bool:
         """Process event flags `ev` and `n` encoder ticks (signed, can be more
         than one per frame). Return True if consumed (long push then does not go back)."""
         return False
@@ -66,7 +64,7 @@ class Menu(Screen):
     COL_GAP = 5  # px between columns (the divider line is in the middle)
     CURSOR_RADIUS = 3  # corner radius of the cursor outline
 
-    def __init__(self, title, items, columns=1, back=True):
+    def __init__(self, title: str, items: list[Item], columns=1, back=True):
         self.title = title
         self.items = [Link(i) if isinstance(i, Screen) else i for i in items]
         for i in self.items:
@@ -123,28 +121,30 @@ class Menu(Screen):
             cv.circle(cx, cy, d // 2, 15, fill=p == self.page)
 
     def handle(self, gui, ev, n):
-        item = self.items[self.sel] if self.sel >= 0 else None
+        if self.sel < 0:
+            return False
+        item = self.items[self.sel]
         if self.editing:
             if n:
                 item.adjust(n)
-            if ev & ENC_S:
+            if ev & EV.ENC_S:
                 item.commit()
                 self.editing = False
-            if ev & ENC_L:
+            if ev & (EV.ENC_L | EV.BACK_S):
                 item.cancel()
                 self.editing = False
                 return True
             return False
         for _ in range(abs(n)):
             self.sel = self._next(self.sel, 1 if n > 0 else -1)
-        if ev & ENC_S and item is not None and item.clickable:
+        if ev & EV.ENC_S and item is not None and item.clickable:
             if item.selectable:
                 self.editing = bool(item.activate(gui))
             if item.goto is not None and not self.editing:
                 gui.goto(item.goto)
         return False
 
-    def cursor_visible(self):
+    def cursor_visible(self) -> bool:
         return True
 
     def leave(self):
@@ -229,7 +229,7 @@ class Home(Menu):
         self._t_input = -1e9
 
     def handle(self, gui, ev, n):
-        if not (ev & ENC_S or n):
+        if not (ev & EV.ENC_S or n):
             return False
         visible = self.cursor_visible()
         self._t_input = time.monotonic()
@@ -272,7 +272,7 @@ class Confirm(Screen):
     def handle(self, gui, ev, n):
         if n % 2:
             self.yes = not self.yes
-        if ev & ENC_S:
+        if ev & EV.ENC_S:
             gui.pop()
             if self.yes:
                 self.func()
@@ -326,7 +326,7 @@ class LogView(Screen):
 
     def handle(self, gui, ev, n):
         self.offset = max(0, self.offset - n)
-        if ev & ENC_S:
+        if ev & EV.ENC_S:
             i = self.LEVELS.index(self.level) if self.level in self.LEVELS else 0
             self.level = self.LEVELS[(i + 1) % len(self.LEVELS)]
             self.offset = 0
@@ -417,11 +417,11 @@ class Gui:
         ev &= ~(EV.ROT_CW | EV.ROT_CCW)  # ticks come from read_ticks()
         if ev & ~(EV.ENC | EV.BACK) or n:
             self._t_input = time.monotonic()
-        if ev & BACK_S:
+        if ev & EV.BACK_L:
             self.go_home()
             return
         consumed = self.screen.handle(self, ev, n)
-        if ev & ENC_L and not consumed:
+        if ev & (EV.ENC_L | EV.BACK_S) and not consumed:
             self.pop()
 
     def tick(self):
