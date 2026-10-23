@@ -63,12 +63,11 @@ def load_font(name, size, antialiased=True):
 class Canvas:
     SUPERSAMPLE = 4  # oversampling factor for antialiased shapes
 
-    def __init__(self, antialiased=True):
+    def __init__(self):
         """A 256 x 64 drawing surface with a few convenience functions.
-        antialiased: smooth rounded corners, circles and diagonal lines."""
+        Rounded corners, circles and lines are antialiased."""
         pygame.freetype.init()
         self.surf = pygame.Surface((W, H))
-        self.antialiased = antialiased
         self._shape_cache = {}
 
         self.font = load_font("PixeloidSans.otf", 9, antialiased=False)  # default font
@@ -76,7 +75,7 @@ class Canvas:
         self.mono = load_font("PixeloidMono.otf", 9, antialiased=False)
         self.small = load_font("lemon.bdf", 10, antialiased=False)  # for log window
 
-        self.icons = load_font("FontAwesome7Free-Solid-900.otf", 9)
+        self.icons = load_font("FontAwesome7Free-Solid-900.otf", 10)
 
     # ---------------------------------------------------------------- basics
     def clear(self, c=0):
@@ -87,9 +86,9 @@ class Canvas:
         self.surf.set_clip(rect)
 
     def rect(self, x, y, w, h, c=15, fill=True, radius=0):
-        """Rectangle. With radius > 0 and antialiasing the rounded corners are smooth,
+        """Rectangle. With radius > 0 the rounded corners are antialiased,
         straight edges stay sharp."""
-        if radius > 0 and self.antialiased:
+        if radius > 0:
 
             def draw(s, k):
                 pygame.draw.rect(s, (255, 255, 255), (0, 0, w * k, h * k), 0 if fill else k, border_radius=radius * k)
@@ -105,16 +104,10 @@ class Canvas:
         pygame.draw.line(self.surf, grey(c), (x, y0), (x, y1))
 
     def line(self, x0, y0, x1, y1, c=15, width=1):
-        if self.antialiased and x0 != x1 and y0 != y1:  # only diagonals need antialiasing
-            pygame.draw.aaline(self.surf, grey(c), (x0, y0), (x1, y1), width)
-        else:
-            pygame.draw.line(self.surf, grey(c), (x0, y0), (x1, y1), width)
+        pygame.draw.aaline(self.surf, grey(c), (x0, y0), (x1, y1), width)
 
     def circle(self, x, y, r, c=15, fill=True):
-        if self.antialiased:
-            pygame.draw.aacircle(self.surf, grey(c), (x, y), r, 0 if fill else 1)
-        else:
-            pygame.draw.circle(self.surf, grey(c), (x, y), r, 0 if fill else 1)
+        pygame.draw.aacircle(self.surf, grey(c), (x, y), r, 0 if fill else 1)
 
     def shape(self, x, y, w, h, draw, c=15, key=None):
         """Draw an arbitrary antialiased shape by supersampling.

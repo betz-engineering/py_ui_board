@@ -142,8 +142,8 @@ def build():
         "System",
         [
             Separator("Network"),
-            Text("IP address", get_ip),
-            Text("Hostname", socket.gethostname),
+            Text("IP", get_ip),
+            Text("Host", socket.gethostname),
             Value(heartbeat),
             Separator("Version"),
             Text("Git hash", lambda: "a1b2c3d"),
