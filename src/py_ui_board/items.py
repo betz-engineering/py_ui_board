@@ -58,6 +58,18 @@ class Separator(Item):
         cv.hline(x + tw + 4 if tw else x, x + w, y + h // 2, 4)
 
 
+class ColumnBreak(Item):
+    """In a multi-column Menu the following items start in the next column
+    (on the next page, if it was the last column). Takes no space itself and
+    is ignored in single-column menus."""
+
+    selectable = False
+    focusable = False
+
+    def draw(self, cv, x, y, w, h, selected, editing):
+        pass
+
+
 class Value(Item):
     """Label on the left, formatted value + unit on the right. Read only.
 

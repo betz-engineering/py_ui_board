@@ -14,7 +14,7 @@ import time
 
 from .events import EV
 from .gfx import Canvas, H, W
-from .items import Back, Item, Link, Status
+from .items import Back, ColumnBreak, Item, Link, Status
 
 
 class Screen:
@@ -72,10 +72,13 @@ class Menu(Screen):
                 raise TypeError(f"menu {title!r}: {i!r} is not a menu item")
         if back:
             self.items.append(Back())
+        if columns == 1:  # column breaks have no meaning in a single list
+            self.items = [i for i in self.items if not isinstance(i, ColumnBreak)]
         self.columns = columns
         self.sel = self._next(-1, 1)
         self.top = 0  # first visible row
         self.editing = False
+        self._slots = None
 
     def _next(self, start, d):
         """index of the next focusable item in direction d (stays at the end)"""
@@ -91,16 +94,36 @@ class Menu(Screen):
         return (H - self.TITLE_H) // self.ROW_H
 
     @property
-    def page_size(self):
-        return self.rows * self.columns
+    def slots(self):
+        """(page, column, row) of every item in a multi-column menu (None for
+        a ColumnBreak). Columns fill top to bottom; a ColumnBreak or a full
+        column continues in the next column, after the last column on the next page."""
+        if self._slots is None:
+            slots, col, row = [], 0, 0
+            for item in self.items:
+                if isinstance(item, ColumnBreak):
+                    slots.append(None)
+                    if row:
+                        col, row = col + 1, 0
+                    continue
+                if row == self.rows:
+                    col, row = col + 1, 0
+                slots.append((col // self.columns, col % self.columns, row))
+                row += 1
+            self._slots = slots
+        return self._slots
 
     @property
     def pages(self):
-        return max(1, -(-len(self.items) // self.page_size))
+        if self.columns == 1:
+            return 1
+        return 1 + max((s[0] for s in self.slots if s), default=0)
 
     @property
     def page(self):
-        return max(self.sel, 0) // self.page_size if self.columns > 1 else 0
+        if self.columns == 1 or self.sel < 0:
+            return 0
+        return self.slots[self.sel][0]
 
     def draw_title(self, cv, text):
         super().draw_title(cv, text)
@@ -170,17 +193,15 @@ class Menu(Screen):
         cv.clip(None)
 
     def _draw_page(self, cv):
-        rows, cols, gap = self.rows, self.columns, self.COL_GAP
+        cols, gap = self.columns, self.COL_GAP
         cw = (W - (cols - 1) * gap) // cols  # column width without the gap
-        first = self.page * self.page_size
-        for c in range(cols):
-            x = c * (cw + gap)
-            for r in range(rows):
-                i = first + c * rows + r  # columns fill top to bottom
-                if i < len(self.items):
-                    self._draw_item(cv, i, x, self.TITLE_H + r * self.ROW_H, cw)
-            if c:  # divider line in the middle of the gap
-                cv.vline(x - gap // 2 - 1, self.TITLE_H, H - 1, 3)
+        page = self.page
+        for i, slot in enumerate(self.slots):
+            if slot and slot[0] == page:
+                _, c, r = slot
+                self._draw_item(cv, i, c * (cw + gap), self.TITLE_H + r * self.ROW_H, cw)
+        for c in range(1, cols):  # divider line in the middle of the gap
+            cv.vline(c * (cw + gap) - gap // 2 - 1, self.TITLE_H, H - 1, 3)
 
     def _draw_list(self, cv):
         rows = self.rows

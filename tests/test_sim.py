@@ -11,11 +11,11 @@ def key(k, down):
 
 def test_short_long_and_ticks():
     ui = UiBoard()
-    key(pygame.K_UP, True)
+    key(pygame.K_DOWN, True)
     f = ui.get_event_flags()
     assert f & EV.ENC_P and f & EV.ENC
     assert ui.get_event_flags() == EV.ENC  # sticky bits cleared
-    key(pygame.K_UP, False)
+    key(pygame.K_DOWN, False)
     assert ui.get_event_flags() == EV.ENC_S
     key(pygame.K_BACKSPACE, True)
     ui.get_event_flags()

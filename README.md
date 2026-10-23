@@ -121,6 +121,7 @@ record, a record name, a function, or a `Source`. The keyword arguments `label`,
 | `Check(src, toggle=False)`     | check box                                                      |
 | `Action(label, func, confirm=...)` | button, optionally with a yes/no question                  |
 | `Separator(label)`             | heading, not selectable                                        |
+| `ColumnBreak()`                | multi-column menus: the following items start in the next column (or next page) |
 | `Back()`                       | added automatically as the last row of every `Menu`            |
 
 Every row takes `goto=screen` to open that screen when clicked.

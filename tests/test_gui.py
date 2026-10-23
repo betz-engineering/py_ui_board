@@ -87,7 +87,7 @@ def test_navigation_and_edit():
     assert fired == [1] and g.screen.title == "Sub"
     run(g, b, EV.ROT_CW, EV.ROT_CW, EV.ENC_S)  # "Back" row (last, cursor stops there)
     assert g.screen.title == "Main"
-    run(g, b, EV.ENC_S, EV.BACK_S)  # back button -> home
+    run(g, b, EV.ENC_S, EV.BACK_L)  # long push on back button -> home
     assert g.screen is g.home and not g.home.cursor_visible()
 
 
@@ -171,7 +171,7 @@ def test_two_column_pages():
     """> 1 column: page based, the cursor flips pages, columns never scroll separately"""
     items = [Value(FakeRecord(i, f"item{i}")) for i in range(10)]
     m = Menu("Paged", items, columns=2)  # 10 items + Back, 8 per page -> 2 pages
-    assert (m.page_size, m.pages, m.page) == (8, 2, 0)
+    assert (m.pages, m.page) == (2, 0)
     drawn = []
     for it in m.items:
         it.draw = lambda cv, x, y, w, h, sel, ed, it=it: drawn.append(it.label)
@@ -185,6 +185,28 @@ def test_two_column_pages():
     assert drawn == ["item8", "item9", "Back"]
     m.handle(g, EV(0), -1)
     assert m.page == 0
+
+
+def test_column_break():
+    from py_ui_board import ColumnBreak
+
+    a = [Value(FakeRecord(i, f"a{i}")) for i in range(2)]
+    b = [Value(FakeRecord(i, f"b{i}")) for i in range(5)]
+    m = Menu("Breaks", [*a, ColumnBreak(), *b], columns=2)
+    s = {it.label: m.slots[i] for i, it in enumerate(m.items) if m.slots[i]}
+    assert s["a0"] == (0, 0, 0) and s["a1"] == (0, 0, 1)  # page, column, row
+    assert s["b0"] == (0, 1, 0) and s["b3"] == (0, 1, 3)  # break: next column
+    assert s["b4"] == (1, 0, 0) and s["Back"] == (1, 0, 1)  # column full: next page
+    assert m.pages == 2
+    m.sel = m.items.index(b[4])
+    assert m.page == 1
+    # the cursor skips the break
+    m.sel = 1
+    g, *_ = make()
+    m.handle(g, EV(0), 1)
+    assert m.items[m.sel] is b[0]
+    # single column: breaks are dropped
+    assert not any(isinstance(i, ColumnBreak) for i in Menu("x", [*a, ColumnBreak(), *b]).items)
 
 
 def test_antialiased_shape_cache():
