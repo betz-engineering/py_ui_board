@@ -40,6 +40,9 @@ class FakeBoard:
     def set_led(self, a=None, b=None):
         self.leds = (a, b)
 
+    def draw(self):
+        pass
+
 
 Edit.ACCEL = ()  # no encoder acceleration in tests (except test_acceleration)
 
@@ -115,7 +118,22 @@ def test_clamp_and_leds():
     assert b.leds == (2, 2)
     ok.value = 0
     run(g, b, 0)
+    assert b.leds == (2, 2)  # no input: not redrawn before the refresh interval
+    g.invalidate()
+    run(g, b, 0)
     assert b.leds == (1, 1)
+
+
+def test_redraw_only_when_needed():
+    g, b, *_ = make()
+    g.refresh = 10
+    renders = []
+    draw = g.home.draw
+    g.home.draw = lambda cv, gui: (renders.append(1), draw(cv, gui))
+    run(g, b, 0, 0, 0)
+    assert len(renders) == 1  # first tick only
+    run(g, b, EV.ROT_CW)
+    assert len(renders) == 2  # input -> redraw
 
 
 def test_multi_tick_and_wrap():

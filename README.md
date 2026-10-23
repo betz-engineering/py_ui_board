@@ -104,6 +104,9 @@ softioc.iocInit(asyncio_dispatcher.AsyncioDispatcher())
 
 gui = Gui(UiBoard(), home)
 gui.run()  # blocking; or call gui.tick() regularly (~25 Hz) from your own loop/thread
+# Inputs are read every tick; the screen is rendered after an input or every
+# `refresh` s (Gui(..., refresh=0.25)) and sent only when it changed.
+# gui.invalidate() forces a redraw on the next tick.
 ```
 
 ## Widgets

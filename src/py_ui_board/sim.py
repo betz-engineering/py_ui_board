@@ -72,7 +72,8 @@ class UiBoard:
         self.last_enc = 0
         self.processed_ticks = 0
 
-        pygame.init()
+        pygame.display.init()  # not pygame.init(): the audio subsystem alone costs ~6 % CPU
+        pygame.font.init()
         pygame.key.set_repeat(250, 40)
         s = scale
         self._margin = 10 * s

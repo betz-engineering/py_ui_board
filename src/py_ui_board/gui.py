@@ -384,18 +384,26 @@ class Gui:
     gui.run()           # blocking loop
     # or call gui.tick() regularly from your own loop / thread
 
-    leds: optional function gui -> (leda, ledb), called every tick.
+    leds: optional function gui -> (leda, ledb), called on every redraw.
           Default: LED A (1U) / LED (legacy) shows Home.health().
+
+    Inputs are read every tick (fps). The screen is only rendered after an
+    input / navigation, or every `refresh` seconds to show new values. Call
+    gui.invalidate() to force a redraw on the next tick (e.g. from a PV
+    callback). A frame is sent to the board only if it differs from the last one.
     """
 
-    def __init__(self, board, home, idle_timeout=120, fps=25, leds=None):
+    def __init__(self, board, home, idle_timeout=120, fps=30, leds=None, refresh=0.1):
         self.board = board
         self.home = home
         self.stack = [home]
         self.idle_timeout = idle_timeout
         self.period = 1 / fps
+        self.refresh = refresh
         self.leds = leds if leds is not None else self.default_leds
         self.cv = Canvas()
+        self._invalid = True
+        self._t_draw = 0.0
         self._t_input = time.monotonic()
         self._last_fb = None
         self._last_leds = None
@@ -434,10 +442,15 @@ class Gui:
         self._enc = enc
         return n
 
+    def invalidate(self):
+        """render the screen on the next tick"""
+        self._invalid = True
+
     def handle(self, ev, n=0):
         ev &= ~(EV.ROT_CW | EV.ROT_CCW)  # ticks come from read_ticks()
         if ev & ~(EV.ENC | EV.BACK) or n:
             self._t_input = time.monotonic()
+            self._invalid = True
         if ev & EV.BACK_L:
             self.go_home()
             return
@@ -448,9 +461,16 @@ class Gui:
     def tick(self):
         ev = self.board.get_event_flags()
         self.handle(ev, self.read_ticks())
-        if self.idle_timeout and time.monotonic() - self._t_input > self.idle_timeout:
+        now = time.monotonic()
+        if self.idle_timeout and now - self._t_input > self.idle_timeout:
             self.go_home()
-            self._t_input = time.monotonic()
+            self._t_input = now
+            self._invalid = True
+        if not self._invalid and now - self._t_draw < self.refresh:
+            self.board.draw()
+            return
+        self._invalid = False
+        self._t_draw = now
         self.cv.clear()
         self.screen.draw(self.cv, self)
         fb = self.cv.tobytes()
