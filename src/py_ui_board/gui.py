@@ -64,7 +64,7 @@ class Menu(Screen):
     COL_GAP = 5  # px between columns (the divider line is in the middle)
     CURSOR_RADIUS = 3  # corner radius of the cursor outline
 
-    def __init__(self, title: str, items: list[Item], columns=1, back=True):
+    def __init__(self, title: str, items: list[Item | Screen], columns=1, back=True):
         self.title = title
         self.items = [Link(i) if isinstance(i, Screen) else i for i in items]
         for i in self.items:

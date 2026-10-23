@@ -12,7 +12,21 @@ import socket
 import threading
 import time
 
-from py_ui_board import Action, Check, Edit, FakeRecord, Gui, Home, LogView, Menu, Separator, Status, Text, Value
+from py_ui_board import (
+    Action,
+    Check,
+    Edit,
+    FakeRecord,
+    Gui,
+    Home,
+    LogView,
+    Menu,
+    Permit,
+    Separator,
+    Status,
+    Text,
+    Value,
+)
 from py_ui_board.sim import UiBoard
 
 log = logging.getLogger("demo")
@@ -37,6 +51,7 @@ mrf_ok = FakeRecord(1, "MRF link")
 
 ilk_slow = FakeRecord(1, "Slow permit")
 ilk_fast = FakeRecord(1, "Fast permit")
+ilk_fast_latch = FakeRecord(1, "Fast permit latched")  # e.g. a sticky bit in the FPGA
 
 volts = [
     FakeRecord(v, n, "V", prec=3)
@@ -73,11 +88,27 @@ def simulate():
             log.warning("CLK104 PLL relocked")
         if random.random() < 0.02:
             log.info("pulse counter at %d", heartbeat.value)
+        # short interlock trips: the instantaneous permit recovers, the latch stays
+        if ilk_fast.value and random.random() < 0.01:
+            ilk_fast.value = ilk_fast_latch.value = 0
+            log.error("fast interlock tripped")
+        elif not ilk_fast.value and random.random() < 0.3:
+            ilk_fast.value = 1
+        if ilk_slow.value and random.random() < 0.005:
+            ilk_slow.value = 0
+            log.error("slow interlock tripped")
+        elif not ilk_slow.value and random.random() < 0.1:
+            ilk_slow.value = 1
 
 
 def ilk_reset():
     log.warning("interlock reset by user")
     ilk_slow.value = ilk_fast.value = 1
+
+
+def ilk_fast_reset():
+    log.warning("fast interlock latch reset by user")
+    ilk_fast_latch.value = ilk_fast.value
 
 
 def get_ip():
@@ -131,10 +162,11 @@ def build():
     interlock = Menu(
         "Interlock",
         [
-            Check(ilk_slow),
-            Check(ilk_fast),
+            Permit("Slow permit", ilk_slow, software_latch=True),  # push resets it
+            Permit("Fast permit", ilk_fast, latched=ilk_fast_latch, reset=ilk_fast_reset),
+            Permit("MPS permit", lambda: True),  # display only, no latch
             Check(FakeRecord(0, "Test toggle", writable=True), toggle=True),
-            Action("Reset interlock", ilk_reset, confirm="Reset interlock?"),
+            Action("Reset all", ilk_reset, confirm="Reset all latched interlock?"),
         ],
         columns=2,
     )

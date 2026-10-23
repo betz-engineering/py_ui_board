@@ -209,6 +209,35 @@ def test_column_break():
     assert not any(isinstance(i, ColumnBreak) for i in Menu("x", [*a, ColumnBreak(), *b]).items)
 
 
+def test_permit():
+    from py_ui_board import Permit
+
+    ok = FakeRecord(1)
+    p = Permit("Fast", ok)  # circle only
+    assert not p.selectable and not p.has_latch and p.latched() is None
+
+    latch = FakeRecord(0)
+    p = Permit("Fast", ok, latched=latch, software_latch=True)  # latched ignored
+    assert p.selectable and p.permit() and p.latched()
+    ok.value = 0
+    assert not p.permit() and not p.latched()
+    ok.value = 1
+    assert p.permit() and not p.latched()  # latch stays tripped
+    p.activate(None)
+    assert p.latched()
+
+    resets = []
+    p = Permit("Fast", ok, latched=latch, reset=lambda: resets.append(1))
+    assert p.selectable and not p.latched()
+    p.activate(None)
+    assert resets == [1]
+    assert not Permit("RO", ok, latched=latch).selectable  # display only
+
+    g, *_ = make()
+    p.draw(g.cv, 0, 12, 120, 13, True, False)  # smoke test
+    Permit("RO", ok).draw(g.cv, 0, 12, 120, 13, False, False)
+
+
 def test_antialiased_shape_cache():
     from py_ui_board import Canvas
 

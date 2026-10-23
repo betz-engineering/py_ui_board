@@ -120,6 +120,7 @@ record, a record name, a function, or a `Source`. The keyword arguments `label`,
 | `Status(label, src, ok=..., sticky=...)` | OK / FAIL / WARN indicator                           |
 | `Check(src, toggle=False)`     | check box                                                      |
 | `Action(label, func, confirm=...)` | button, optionally with a yes/no question                  |
+| `Permit(label, src, latched=..., reset=..., software_latch=False)` | interlock permit: circle = instantaneous, square = latched (only with `latched` or `software_latch`; filled = OK); push resets the latch |
 | `Separator(label)`             | heading, not selectable                                        |
 | `ColumnBreak()`                | multi-column menus: the following items start in the next column (or next page) |
 | `Back()`                       | added automatically as the last row of every `Menu`            |

@@ -252,6 +252,83 @@ class Status(Item):
         cv.clip(None)
 
 
+class Permit(Item):
+    """Interlock permit: label, circle = instantaneous permit, square = latched
+    permit (filled = permit OK, outline = no permit / tripped).
+
+    Permit("Fast permit", fast_ok)                       # circle only, no latch
+    Permit("Fast permit", fast_ok, software_latch=True)  # latch kept in software
+    Permit("Fast permit", fast_ok, latched=fast_latch)   # latch from hardware / record
+    Permit("Fast permit", fast_ok, latched=fast_latch, reset=reset_fast)
+
+    latched:        source of the latched permit (square). None: no square.
+    software_latch: keep the latch in software instead (latched is ignored): it
+                    trips when the permit drops and stays tripped until a push.
+    reset:          function called on a push to reset the latch (also clears
+                    the software latch). Interactive rows (reset given, or
+                    software latch) are marked with a dotted underline.
+    """
+
+    SIZE = 8  # px, diameter of the circle / side of the square
+
+    def __init__(self, label, src, latched=None, reset=None, software_latch=False, goto=None):
+        self.src = source(src, label=label)
+        super().__init__(self.src.label, goto)
+        self.software_latch = software_latch
+        self.latched_src = source(latched) if latched is not None and not software_latch else None
+        self.has_latch = software_latch or self.latched_src is not None
+        self.reset = reset
+        self._sw_latch = True  # software latch: permit OK since the last reset
+        self.selectable = reset is not None or software_latch
+
+    def permit(self):
+        """instantaneous permit"""
+        try:
+            return bool(self.src.get())
+        except Exception:
+            return False
+
+    def latched(self):
+        """latched permit (False once tripped, until reset). None without latch."""
+        if not self.has_latch:
+            return None
+        ok = self.permit()
+        if self.latched_src is not None:
+            try:
+                return bool(self.latched_src.get())
+            except Exception:
+                return False
+        self._sw_latch = self._sw_latch and ok
+        return self._sw_latch
+
+    def activate(self, gui):
+        if self.reset is not None:
+            self.reset()
+        self._sw_latch = self.permit()
+        return False
+
+    def draw(self, cv, x, y, w, h, selected, editing):
+        c = self.fg(selected)
+        s = self.SIZE
+        cy = y + h // 2
+        r = s // 2
+        sx = x + w - s  # square at the right edge
+        ccx = sx - 3 - s // 2 - 1  # circle on the left
+        cv.circle(ccx, cy, r, c, fill=False)
+        if self.permit():
+            cv.circle(ccx, cy, r - 2, c)
+        if self.has_latch:
+            cv.rect(sx, cy - r, s, s, c, fill=False)
+            if self.latched():
+                cv.rect(sx + 2, cy - r + 2, s - 4, s - 4, c)
+        if self.selectable:  # dotted underline under the rightmost indicator
+            for ux in range(sx - 1, x + w + 1, 2):
+                cv.hline(ux, ux, y + h - 2, 10)
+        cv.clip((x, y, ccx - s // 2 - 4 - x, h))
+        cv.text(x, y, self.label, c, height=h)
+        cv.clip(None)
+
+
 class Check(Item):
     """Checkbox. toggle=True lets the user flip it with a push."""
 
