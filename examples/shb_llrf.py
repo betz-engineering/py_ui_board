@@ -110,7 +110,10 @@ def simulate():
             pll_lock.value = 1
             log.warning("CLK104 PLL relocked")
         if random.random() < 0.02:
-            log.info("pulse counter at %d", heartbeat.value)
+            log.info(
+                "pulse counter at %d. This is a very long log message. Because sometimes they are exceptionnaly long xD",
+                heartbeat.value,
+            )
 
 
 def get_ip():

@@ -259,7 +259,7 @@ def test_permit():
 def test_logview_scroll_and_level():
     import logging
 
-    from py_ui_board import LogHandler, LogView
+    from py_ui_board import LogDetail, LogHandler, LogView
 
     h = LogHandler()
     lg = logging.getLogger("test_logview")
@@ -272,23 +272,51 @@ def test_logview_scroll_and_level():
     g, *_ = make()
 
     def shown():
-        lines = v.lines()
-        end = v._end(lines)
-        return [r.getMessage() for r in lines[max(0, end - v.rows) : end]]
+        start, end, cur = v._view(v.lines())
+        return [r.getMessage() for r in v.lines()[start:end]]
 
-    assert v.anchor is None and shown()[-1] == "msg 9"  # live
-    v.handle(g, EV(0), -3)  # scroll back
-    assert v.anchor is not None and shown()[-1] == "msg 6"
+    def sel():
+        r = v.selected()
+        return r.getMessage() if r else None
+
+    assert v.live and shown() == [f"msg {i}" for i in range(5, 10)] and sel() == "msg 9"
+    v.handle(g, EV(0), -3)  # cursor up, view unchanged
+    assert not v.live and sel() == "msg 6" and shown()[-1] == "msg 9"
     lg.info("msg 10")
-    assert shown()[-1] == "msg 6"  # no auto-scroll while scrolled back
-    v.handle(g, EV(0), 100)  # back to the bottom
-    assert v.anchor is None and shown()[-1] == "msg 10"
-    lg.info("msg 11")
-    assert shown()[-1] == "msg 11"  # live again
-    v.handle(g, EV(0), -100)
+    assert shown()[-1] == "msg 9" and sel() == "msg 6"  # no auto-scroll
+    v.handle(g, EV(0), -2)  # past the top line: filter
+    assert v.cur == LogView.FILTER and sel() is None and shown()[0] == "msg 5"
+    v.handle(g, EV(0), -3)  # further back: scrolls, cursor stays on the filter
+    assert v.cur == LogView.FILTER and shown()[0] == "msg 2"
+    v.handle(g, EV(0), -10)
     assert shown()[0] == "msg 0"  # top is clamped
+    v.handle(g, EV(0), 1)
+    assert sel() == "msg 0"
+    v.handle(g, EV(0), 100)  # down to the newest entry: live again
+    assert v.live and sel() == "msg 10"
+    lg.info("msg 11")
+    assert sel() == "msg 11" and shown()[-1] == "msg 11"
+
+    # push on a line: detail page, push returns
+    g.push(v)
+    v.handle(g, EV.ENC_S, 0)
+    assert isinstance(g.screen, LogDetail) and g.screen.record.getMessage() == "msg 11"
+    d = g.screen
+    d.draw(g.cv, g)
+    d.handle(g, EV(0), -1)  # short message: scrolling back continues with the previous entry
+    assert d.record.getMessage() == "msg 10" and sel() == "msg 10"
+    d.handle(g, EV(0), -3)
+    assert d.record.getMessage() == "msg 7" and sel() == "msg 7"
+    d.handle(g, EV(0), 4)
+    assert d.record.getMessage() == "msg 11" and v.live  # newest entry: list is live again
+    d.handle(g, EV(0), 1)  # nothing newer: stays
+    assert d.record.getMessage() == "msg 11"
+    d.handle(g, EV.ENC_S, 0)
+    assert g.screen is v
 
     # level filter: push = edit, turn = change, long push = cancel, push = apply
+    v.handle(g, EV(0), -5)
+    assert v.cur == LogView.FILTER
     v.handle(g, EV.ENC_S, 0)
     assert v.edit_level == logging.INFO
     v.handle(g, EV(0), 1)
@@ -297,8 +325,28 @@ def test_logview_scroll_and_level():
     v.handle(g, EV.ENC_S, 0)
     v.handle(g, EV(0), 1)
     v.handle(g, EV.ENC_S, 0)
-    assert v.level == logging.WARNING and v.edit_level is None and v.anchor is None
+    assert v.level == logging.WARNING and v.edit_level is None and v.live
     v.draw(g.cv, g)  # smoke test
+
+    # live mode: the cursor hides after cursor_timeout, the first input only shows it
+    v._t_input -= 10
+    assert not v.cursor_visible()
+    v.handle(g, EV.ENC_S, 0)
+    assert v.cursor_visible() and g.screen is v  # no detail page opened
+    v.handle(g, EV(0), -1)
+    v._t_input -= 10
+    assert v.cursor_visible()  # not live: cursor stays
+
+
+def test_wrap_text():
+    from py_ui_board import Canvas
+    from py_ui_board.gui import wrap_text
+
+    cv = Canvas()
+    msg = "LMX2594_DAC: Changing Reg 0x2c from 0x01 to 0x03. Fix the .tcs! " + "x" * 80
+    lines = wrap_text(cv, msg, 120, cv.small)
+    assert len(lines) > 2 and all(cv.text_width(s, cv.small) <= 120 for s in lines)
+    assert "".join(lines).replace(" ", "") == msg.replace(" ", "")
 
 
 def test_antialiased_shape_cache():
