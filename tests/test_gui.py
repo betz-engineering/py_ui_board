@@ -50,7 +50,7 @@ def make():
     sub = Menu("Sub", [Edit(sp), Action("Go", lambda: fired.append(1), confirm=True)])
     main = Menu("Main", [Value(FakeRecord(3, "RO")), sub])
     ok = FakeRecord(1)
-    home = Home("Home", [Status("ok", ok, goto=sub)], main, cursor_timeout=0.2)
+    home = Home("Home", [Status(ok, "ok", goto=sub)], main, cursor_timeout=0.2)
     b = FakeBoard()
     return Gui(b, home), b, sp, fired, ok
 
@@ -213,11 +213,11 @@ def test_permit():
     from py_ui_board import Permit
 
     ok = FakeRecord(1)
-    p = Permit("Fast", ok)  # circle only
+    p = Permit(ok, "Fast")  # circle only
     assert not p.selectable and not p.has_latch and p.latched() is None
 
     latch = FakeRecord(0)
-    p = Permit("Fast", ok, latched=latch, software_latch=True)  # latched ignored
+    p = Permit(ok, "Fast", latched=latch, software_latch=True)  # latched ignored
     assert p.selectable and p.permit() and p.latched()
     ok.value = 0
     assert not p.permit() and not p.latched()
@@ -227,15 +227,15 @@ def test_permit():
     assert p.latched()
 
     resets = []
-    p = Permit("Fast", ok, latched=latch, reset=lambda: resets.append(1))
+    p = Permit(ok, "Fast", latched=latch, reset=lambda: resets.append(1))
     assert p.selectable and not p.latched()
     p.activate(None)
     assert resets == [1]
-    assert not Permit("RO", ok, latched=latch).selectable  # display only
+    assert not Permit(ok, "RO", latched=latch).selectable  # display only
 
     g, *_ = make()
     p.draw(g.cv, 0, 12, 120, 13, True, False)  # smoke test
-    Permit("RO", ok).draw(g.cv, 0, 12, 120, 13, False, False)
+    Permit(ok, "RO").draw(g.cv, 0, 12, 120, 13, False, False)
 
 
 def test_antialiased_shape_cache():

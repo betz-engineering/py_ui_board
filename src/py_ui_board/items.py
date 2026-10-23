@@ -32,7 +32,7 @@ class Item:
         """text colour (rows are not inverted by the cursor)"""
         return 15
 
-    def activate(self, gui):
+    def activate(self, gui) -> bool:
         """Short push on the row. Return True to enter edit mode."""
         return False
 
@@ -183,6 +183,7 @@ class Edit(Value):
         vt = self.value_text(self.edit_value if editing else None)
         vw = cv.text_width(vt)
         uy = y + h - 2  # underline: marks the value as editable
+        aw = 0
         if editing:  # arrows left/right of the value
             aw = cv.icon_width("caret_left") + 2
             vx = x + w - vw - aw
@@ -193,7 +194,7 @@ class Edit(Value):
             for ux in range(vx, vx + vw, 2):
                 cv.hline(ux, ux, uy, 10)
         cv.text(vx, y, vt, c, height=h)
-        cv.clip((x, y, vx - x - 4 - (aw * 2 if editing else 0), h))
+        cv.clip((x, y, vx - x - 4 - aw * 2, h))
         cv.text(x, y, self.label, c, height=h)
         cv.clip(None)
 
@@ -208,7 +209,7 @@ class Status(Item):
             also clears the sticky latch.
     """
 
-    def __init__(self, label, src, ok=None, sticky=False, texts=("OK", "FAIL", "WARN"), goto=None):
+    def __init__(self, src, label, ok=None, sticky=False, texts=("OK", "FAIL", "WARN"), goto=None):
         self.src = source(src, label=label)
         super().__init__(self.src.label, goto)
         self.ok_func = ok or bool
@@ -271,7 +272,7 @@ class Permit(Item):
 
     SIZE = 8  # px, diameter of the circle / side of the square
 
-    def __init__(self, label, src, latched=None, reset=None, software_latch=False, goto=None):
+    def __init__(self, src, label, latched=None, reset=None, software_latch=False, goto=None):
         self.src = source(src, label=label)
         super().__init__(self.src.label, goto)
         self.software_latch = software_latch

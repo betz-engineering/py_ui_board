@@ -134,7 +134,7 @@ class RecordSource(Source):
 class FakeRecord(Source):
     """Stand-in for a record, for demos and tests"""
 
-    def __init__(self, value=0, label="", egu="", prec=None, lo=None, hi=None, enums=None, writable=False):
+    def __init__(self, value=0.0, label="", egu="", prec=None, lo=None, hi=None, enums=None, writable=False):
         self.value = value
         self.label, self.egu, self.prec = label, egu, prec
         self.lo, self.hi, self.enums, self.writable = lo, hi, enums, writable
