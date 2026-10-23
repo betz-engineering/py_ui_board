@@ -150,21 +150,21 @@ def build():
     clocks = Menu(
         "Clocks & Timing",
         [
-            Status(None, ref_ok),
+            Status(ref_ok),
             Value(glitches),
-            Status(None, pll_lock, sticky=True),
-            Status(None, adc_ok),
-            Status(None, mts_ok),
-            Status(None, mrf_ok),
+            Status(pll_lock, sticky=True),
+            Status(adc_ok),
+            Status(mts_ok),
+            Status(mrf_ok),
         ],
         columns=2,
     )
     interlock = Menu(
         "Interlock",
         [
-            Permit("Slow permit", ilk_slow, software_latch=True),  # push resets it
-            Permit("Fast permit", ilk_fast, latched=ilk_fast_latch, reset=ilk_fast_reset),
-            Permit("MPS permit", lambda: True),  # display only, no latch
+            Permit(ilk_slow, "Slow permit", software_latch=True),  # push resets it
+            Permit(ilk_fast, "Fast permit", latched=ilk_fast_latch, reset=ilk_fast_reset),
+            Permit(lambda: True, "MPS permit"),  # display only, no latch
             Check(FakeRecord(0, "Test toggle", writable=True), toggle=True),
             Action("Reset all", ilk_reset, confirm="Reset all latched interlock?"),
         ],
@@ -195,7 +195,7 @@ def build():
                 [
                     Menu("FPGA voltages", [Value(v) for v in volts], columns=2),
                     Menu("Fans", [Value(f) for f in fans]),
-                    Status(None, psu, ok=lambda v: v == 1),
+                    Status(psu, ok=lambda v: v == 1),
                 ],
             ),
             system,
@@ -205,10 +205,10 @@ def build():
     home = Home(
         "RF Station",
         [
-            Status("IOC", lambda: True, goto=system),
-            Status("Clocks", lambda: ref_ok.value and pll_lock.value and mts_ok.value, goto=clocks),
-            Status("Interlock", lambda: ilk_slow.value and ilk_fast.value, goto=interlock),
-            Status("MRF link", mrf_ok, goto=clocks),
+            Status(lambda: True, "IOC", goto=system),
+            Status(lambda: ref_ok.value and pll_lock.value and mts_ok.value, "Clocks", goto=clocks),
+            Status(lambda: ilk_slow.value and ilk_fast.value, "Interlock", goto=interlock),
+            Status(mrf_ok, "MRF link", goto=clocks),
             Value(amp_rb, label="Amp", goto=llrf),
             Value(phs_sp, label="Phase", goto=llrf),
         ],

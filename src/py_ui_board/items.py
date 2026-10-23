@@ -209,7 +209,7 @@ class Status(Item):
             also clears the sticky latch.
     """
 
-    def __init__(self, src, label, ok=None, sticky=False, texts=("OK", "FAIL", "WARN"), goto=None):
+    def __init__(self, src, label=None, ok=None, sticky=False, texts=("OK", "FAIL", "WARN"), goto=None):
         self.src = source(src, label=label)
         super().__init__(self.src.label, goto)
         self.ok_func = ok or bool

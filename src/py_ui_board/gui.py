@@ -461,6 +461,7 @@ class Gui:
         if leds != self._last_leds:
             self.board.set_led(*leds)
             self._last_leds = leds
+        self.board.draw()
 
     def run(self):
         while True:
