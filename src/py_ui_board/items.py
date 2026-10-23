@@ -102,7 +102,7 @@ class Value(Item):
 class Text(Value):
     """Free text, e.g. Text("IP", get_ip)"""
 
-    def __init__(self, label, func, goto=None):
+    def __init__(self, label, func=lambda: "", goto=None):
         super().__init__(func, label=label, goto=goto)
 
 

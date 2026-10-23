@@ -201,6 +201,7 @@ def build():
             Edit(phs_loop_ki),
             Action("Reset", lambda: phs_loop_reset.set(1)),
             Value(dac_enable, "Pulse, DAC en.", fmt=lambda x: f"{x:02b}"),
+            Menu("CLK104", [Text("TODO")]),
         ],
         columns=2,
     )
