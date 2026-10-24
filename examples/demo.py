@@ -26,7 +26,6 @@ from py_ui_board import (
     Text,
     Value,
 )
-from py_ui_board.sim import UiBoard
 
 log = logging.getLogger("demo")
 
@@ -221,13 +220,28 @@ def build():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--legacy", action="store_true")
+    ap.add_argument("--legacy", action="store_true", help="If given, simulate the legacy ui_board")
+    ap.add_argument("--litex", action="store_true", help="If given, don't sim. but connect to litex_server")
     args = ap.parse_args()
+
     logging.basicConfig(level=logging.INFO)
     home = build()
     threading.Thread(target=simulate, daemon=True).start()
     log.info("demo started")
-    Gui(UiBoard(legacy=args.legacy), home, idle_timeout=60).run()
+
+    if args.litex:
+        from litex import RemoteClient
+
+        from py_ui_board.litex import UiBoard
+
+        with RemoteClient(csr_csv="csr.csv") as rc:
+            ui = UiBoard(rc, is_legacy=args.legacy)
+            Gui(ui, home, idle_timeout=60).run()
+    else:
+        from py_ui_board.sim import UiBoard
+
+        ui = UiBoard(is_legacy=args.legacy)
+        Gui(ui, home, idle_timeout=60).run()
 
 
 if __name__ == "__main__":

@@ -59,7 +59,7 @@ KEYS_BACK = (pygame.K_UP, pygame.K_BACKSPACE)
 
 
 class UiBoard:
-    def __init__(self, legacy=False, scale=3):
+    def __init__(self, is_legacy=False, scale=3):
         """
         Simulation interface for ui-board
         legacy=True: ui_board (1 red/green LED, no back button)

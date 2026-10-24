@@ -118,7 +118,7 @@ class Edit(Value):
     given factor, e.g. ((15, 10), (50, 100)): > 15 ticks/s -> 10x, > 50 -> 100x.
     """
 
-    ACCEL = ((15, 10), (50, 100))  # (ticks/s, step multiplier), ascending
+    ACCEL = ((25, 10), (50, 100))  # (ticks/s, step multiplier), ascending
     ACCEL_PAUSE = 0.25  # s without ticks after which the speed estimate restarts
 
     def __init__(self, src, label=None, step=None, lo=None, hi=None, on_write=None, **kw):
