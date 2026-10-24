@@ -18,7 +18,6 @@ from py_ui_board import (
     Edit,
     FakeRecord,
     Gui,
-    Home,
     LogView,
     Menu,
     Permit,
@@ -202,7 +201,7 @@ def build():
         ],
         columns=2,
     )
-    home = Home(
+    home = Menu(
         "RF Station",
         [
             Status(lambda: True, "IOC", goto=system),
@@ -211,8 +210,11 @@ def build():
             Status(mrf_ok, "MRF link", goto=clocks),
             Value(amp_rb, label="Amp", goto=llrf),
             Value(phs_sp, label="Phase", goto=llrf),
+            menu,
         ],
-        menu,
+        columns=2,
+        back=False,
+        cursor_timeout=5,
     )
     return home
 

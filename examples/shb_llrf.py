@@ -13,7 +13,7 @@ import socket
 import threading
 import time
 
-from py_ui_board import Action, Edit, FakeRecord, Gui, Home, Menu, Status
+from py_ui_board import Action, Edit, FakeRecord, Gui, Menu, Status
 from py_ui_board.gui import LogView
 from py_ui_board.items import ColumnBreak, Permit, Separator, Text, Value
 from py_ui_board.sim import UiBoard
@@ -111,7 +111,8 @@ def simulate():
             log.warning("CLK104 PLL relocked")
         if random.random() < 0.02:
             log.info(
-                "pulse counter at %d. This is a very long log message. Because sometimes they are exceptionnaly long xD",
+                "pulse counter at %d. This is a very long log message. Because sometimes "
+                "they are exceptionnaly long xD",
                 heartbeat.value,
             )
 
@@ -252,7 +253,7 @@ def build():
         columns=2,
     )
 
-    home = Home(
+    home = Menu(
         "ALS SHB LLRF",
         [
             Status(lambda: True, "Interlocks", goto=interlocks),
@@ -262,6 +263,9 @@ def build():
             Status(lambda: True, "Telemetry", goto=telemetry),
             Status(lambda: True, "System", goto=system),
         ],
+        columns=2,
+        back=False,
+        cursor_timeout=5,
     )
     return home
 

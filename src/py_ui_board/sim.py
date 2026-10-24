@@ -94,12 +94,11 @@ class UiBoard:
 
     # ----------------------------------------------------------- internals
     def _pump(self):
-        """Process SDL events and redraw if something changed. Called from every
-        public method."""
+        """Process SDL events. Called from every public method."""
         for e in pygame.event.get():
-            if e.type in (pygame.WINDOWEXPOSED, pygame.WINDOWRESTORED, pygame.WINDOWSIZECHANGED):
-                self._dirty = True
-            if e.type == pygame.QUIT:
+            if e.type == pygame.WINDOWEXPOSED:
+                self._draw()
+            elif e.type == pygame.QUIT:
                 pygame.quit()
                 raise SystemExit(0)
             elif e.type == pygame.KEYDOWN:
@@ -131,12 +130,7 @@ class UiBoard:
             return (40, 40, 40)
         return (255 if v & 1 else 0, 255 if v & 2 else 0, 255 if v & 4 else 0)
 
-    def draw(self):
-        if not self._dirty:  # redraw / flip only when the OLED, LEDs or window changed
-            return
-
-        self._dirty = False
-
+    def _draw(self):
         s, m = self.scale, self._margin
         win = self._win
         win.fill((60, 60, 66))  # chassis front panel
@@ -171,9 +165,8 @@ class UiBoard:
         self.last_enc = 0
         self.processed_ticks = 0
         self._btn_enc.pressed = self._btn_back.pressed = False
-        self._fb = None
-        self._dirty = True
         self._pump()
+        self._draw()
 
     def send_fb_image(self, img):
         """Display an image on the OLED. img is either
@@ -188,13 +181,11 @@ class UiBoard:
         data = bytes(img)
         if len(data) != OLED_W * OLED_H:
             raise ValueError(f"expected {OLED_W * OLED_H} bytes, got {len(data)}")
-        if data != self._fb:
-            self._fb = data
-            # keep only the 4 MSBs -> 16 grey levels, mapped through the OLED palette
-            self._oled = pygame.image.frombytes(data.translate(self._lut), (OLED_W, OLED_H), "P")
-            self._oled.set_palette(self._palette)
-            self._dirty = True
+        # keep only the 4 MSBs -> 16 grey levels, mapped through the OLED palette
+        self._oled = pygame.image.frombytes(data.translate(self._lut), (OLED_W, OLED_H), "P")
+        self._oled.set_palette(self._palette)
         self._pump()
+        self._draw()
 
     def get_encoder_ticks(self, delta=False):
         """returns encoder count as int16
@@ -211,14 +202,12 @@ class UiBoard:
     def set_led(self, leda=None, ledb=None):
         """set the RGB-LED color to the 3 LSBs. Value is from 0 - 7.
         Legacy UI_BOARD only supports the 2 LSBs of ledb"""
-        old = (self._leda, self._ledb)
         if leda is not None:
             self._leda = leda & 7
         if ledb is not None:
             self._ledb = ledb & (3 if self.legacy else 7)
-        if (self._leda, self._ledb) != old:
-            self._dirty = True
         self._pump()
+        self._draw()
 
     def get_event_flags(self):
         """returns the event-flags as defined in EV"""

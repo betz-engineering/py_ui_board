@@ -39,7 +39,7 @@ Simulator keys:
 ```python
 from softioc import asyncio_dispatcher, builder, softioc  # optional, any function works as a value source
 
-from py_ui_board import Action, Check, Edit, Gui, Home, LogView, Menu, Status, Text, Value
+from py_ui_board import Action, Check, Edit, Gui, LogView, Menu, Status, Text, Value
 from py_ui_board.sim import UiBoard  # on the hardware: use the ui_board driver instead
 
 builder.SetDeviceName("LLRF")
@@ -78,15 +78,18 @@ interlock = Menu(
 )
 menu = Menu("Main menu", [llrf, clocks, interlock, LogView("Log")])
 
-home = Home(
+home = Menu(
     "RF Station",
     [
         Status("Clocks", lambda: ref_ok.get() and pll_ok.get(), goto=clocks),
         Status("Interlock", permit, goto=interlock),
         Value(amp_rb, label="Amp", goto=llrf),
         Text("IP", lambda: "10.0.0.1"),
+        menu,
     ],
-    menu,
+    columns=2,
+    back=False,
+    cursor_timeout=5,  # hide the cursor after 5 s without input
 )
 
 builder.LoadDatabase()
@@ -94,9 +97,6 @@ softioc.iocInit(asyncio_dispatcher.AsyncioDispatcher())
 
 gui = Gui(UiBoard(), home)
 gui.run()  # blocking; or call gui.tick() regularly (~25 Hz) from your own loop/thread
-# Inputs are read every tick; the screen is rendered after an input or every
-# `refresh` s (Gui(..., refresh=0.25)) and sent only when it changed.
-# gui.invalidate() forces a redraw on the next tick.
 ```
 
 ## Widgets
@@ -124,9 +124,8 @@ Screens (`py_ui_board.gui`):
 
 | Screen                          | Description                                              |
 |---------------------------------|----------------------------------------------------------|
-| `Menu(title, items, columns=1)` | 1 column: scrolling list; more columns: pages (columns fill top to bottom, page dots in the title bar); a `Screen` in `items` becomes a sub menu row |
-| `Home(title, items, menu)`      | status overview, 2 columns, default and idle screen      |
-| `LogView(title)`                | python `logging` viewer: turn to scroll, push to change the level filter |
+| `Menu(title, items, columns=1, back=True, cursor_timeout=None)` | 1 column: scrolling list; more columns: pages (columns fill top to bottom, page dots in the title bar); a `Screen` in `items` becomes a sub menu row; `cursor_timeout` hides the cursor after that many s without input (home screen) |
+| `LogView(title)`                | python `logging` viewer: line cursor, push opens the full entry; level filter one step above the top line |
 | `Confirm(question, func)`       | yes / no dialog                                          |
 
 ### Fonts and icons

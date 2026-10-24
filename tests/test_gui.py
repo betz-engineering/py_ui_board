@@ -8,7 +8,6 @@ from py_ui_board import (
     Edit,
     FakeRecord,
     Gui,
-    Home,
     Menu,
     Status,
     Value,
@@ -40,9 +39,6 @@ class FakeBoard:
     def set_led(self, a=None, b=None):
         self.leds = (a, b)
 
-    def draw(self):
-        pass
-
 
 Edit.ACCEL = ()  # no encoder acceleration in tests (except test_acceleration)
 
@@ -53,7 +49,7 @@ def make():
     sub = Menu("Sub", [Edit(sp), Action("Go", lambda: fired.append(1), confirm=True)])
     main = Menu("Main", [Value(FakeRecord(3, "RO")), sub])
     ok = FakeRecord(1)
-    home = Home("Home", [Status(ok, "ok", goto=sub)], main, cursor_timeout=0.2)
+    home = Menu("Home", [Status(ok, "ok", goto=sub), main], columns=2, back=False, cursor_timeout=0.2)
     b = FakeBoard()
     return Gui(b, home), b, sp, fired, ok
 
@@ -73,7 +69,7 @@ def run(g, b, *evs):
 def test_navigation_and_edit():
     g, b, sp, fired, ok = make()
     wake(g, b)
-    run(g, b, EV.ROT_CW, EV.ENC_S)  # "Menu" row on home
+    run(g, b, EV.ROT_CW, EV.ENC_S)  # "Main" row on home
     assert g.screen.title == "Main" and g.screen.sel == 0  # read-only rows get focus too
     run(g, b, EV.ENC_S)  # push on read-only row does nothing
     assert g.screen.title == "Main"
@@ -118,22 +114,17 @@ def test_clamp_and_leds():
     assert b.leds == (2, 2)
     ok.value = 0
     run(g, b, 0)
-    assert b.leds == (2, 2)  # no input: not redrawn before the refresh interval
-    g.invalidate()
-    run(g, b, 0)
     assert b.leds == (1, 1)
 
 
-def test_redraw_only_when_needed():
+def test_send_only_changes():
     g, b, *_ = make()
-    g.refresh = 10
-    renders = []
-    draw = g.home.draw
-    g.home.draw = lambda cv, gui: (renders.append(1), draw(cv, gui))
+    sent = []
+    b.send_fb_image = sent.append
     run(g, b, 0, 0, 0)
-    assert len(renders) == 1  # first tick only
-    run(g, b, EV.ROT_CW)
-    assert len(renders) == 2  # input -> redraw
+    assert len(sent) == 1  # unchanged frames are not sent again
+    run(g, b, EV.ROT_CW)  # cursor appears
+    assert len(sent) == 2
 
 
 def test_multi_tick_and_wrap():
@@ -151,7 +142,7 @@ def test_multi_tick_and_wrap():
 def test_acceleration(monkeypatch):
     g, b, sp, fired, ok = make()
     monkeypatch.setattr(Edit, "ACCEL", ((15, 10),))
-    edit = g.home.menu.items[1].screen.items[0]
+    edit = g.home.items[0].goto.items[0]
     t = [100.0]
     monkeypatch.setattr(time, "monotonic", lambda: t[0])
     edit.src.lo, edit.src.hi = -1e9, 1e9

@@ -58,13 +58,23 @@ class Menu(Screen):
     The cursor (an outline) visits every row, so read-only rows can be
     scrolled to. Editable values are underlined. A "Back" row is appended
     unless back=False.
+
+    With cursor_timeout (s) the cursor is hidden after that time without
+    input and when the menu is entered; the first turn or push then only
+    shows it again. Typical home screen:
+
+    Menu("RF Station", [
+        Status("Clocks", clocks_ok, goto=clocks_menu),
+        Value(amp_rb, goto=llrf_menu),
+        main_menu,
+    ], columns=2, back=False, cursor_timeout=5)
     """
 
     ROW_H = 13
     COL_GAP = 5  # px between columns (the divider line is in the middle)
     CURSOR_RADIUS = 3  # corner radius of the cursor outline
 
-    def __init__(self, title: str, items: list[Item | Screen], columns=1, back=True):
+    def __init__(self, title: str, items: list[Item | Screen], columns=1, back=True, cursor_timeout=None):
         self.title = title
         self.items = [Link(i) if isinstance(i, Screen) else i for i in items]
         for i in self.items:
@@ -79,6 +89,8 @@ class Menu(Screen):
         self.top = 0  # first visible row
         self.editing = False
         self._slots = None
+        self.cursor_timeout = cursor_timeout
+        self._t_input = -1e9  # time of the last input; cursor hidden at start
 
     def _next(self, start, d):
         """index of the next focusable item in direction d (stays at the end)"""
@@ -128,11 +140,7 @@ class Menu(Screen):
     def draw_title(self, cv, text):
         super().draw_title(cv, text)
         if self.columns > 1 and self.pages > 1:
-            self.draw_page_dots(cv, W - 3 - self.title_right_width(cv))
-
-    def title_right_width(self, cv):
-        """width of extra content right-aligned in the title bar (e.g. clock)"""
-        return 0
+            self.draw_page_dots(cv, W - 3)
 
     def draw_page_dots(self, cv, right):
         """page indicator dots, right aligned at x = right"""
@@ -144,6 +152,11 @@ class Menu(Screen):
             cv.circle(cx, cy, d // 2, 15, fill=p == self.page)
 
     def handle(self, gui, ev, n):
+        if self.cursor_timeout is not None and (ev & EV.ENC_S or n):
+            visible = self.cursor_visible()
+            self._t_input = time.monotonic()
+            if not visible:  # first input only shows the cursor
+                return True
         if self.sel < 0:
             return False
         item = self.items[self.sel]
@@ -167,8 +180,11 @@ class Menu(Screen):
                 gui.goto(item.goto)
         return False
 
+    def on_enter(self, gui):
+        self._t_input = -1e9
+
     def cursor_visible(self) -> bool:
-        return True
+        return self.cursor_timeout is None or time.monotonic() - self._t_input < self.cursor_timeout
 
     def leave(self):
         """Called when the menu is left (back / home): cancel any edit"""
@@ -217,66 +233,6 @@ class Menu(Screen):
             by = self.TITLE_H + (total - bh) * self.top // (len(self.items) - rows)
             cv.vline(W - 2, self.TITLE_H, H - 1, 3)
             cv.rect(W - 3, by, 3, bh, 12)
-
-
-class Home(Menu):
-    """Status overview (default / idle screen), in two columns.
-
-    Every row can jump to the screen with the details (goto=...); Back
-    from there returns to Home. A "Menu" row is appended which opens `menu`.
-
-    The cursor is hidden after `cursor_timeout` s without input. While it
-    is hidden, the first turn or push only makes it visible again.
-
-    Home("RF Station 1", [
-        Status("Clocks", clocks_ok, goto=clocks_menu),
-        Value(amp_rb, goto=llrf_menu),
-    ], menu)
-    """
-
-    def __init__(self, title, items, menu=None, columns=2, cursor_timeout=5):
-        items = list(items)
-        if menu is not None:
-            items.append(Link(menu, "Menu"))
-        super().__init__(title, items, columns=columns, back=False)
-        self.menu = menu
-        self.cursor_timeout = cursor_timeout
-        self._t_input = -1e9  # cursor hidden at start
-
-    def cursor_visible(self):
-        return time.monotonic() - self._t_input < self.cursor_timeout
-
-    def on_enter(self, gui):
-        self._t_input = -1e9
-
-    def handle(self, gui, ev, n):
-        if not (ev & EV.ENC_S or n):
-            return False
-        visible = self.cursor_visible()
-        self._t_input = time.monotonic()
-        if not visible:  # first input only wakes up the cursor
-            return True
-        return super().handle(gui, ev, n)
-
-    def draw_title(self, cv, text):
-        super().draw_title(cv, text)
-        cv.text(0, 0, self._clock(), 15, font=cv.bold, align="right", width=W - 2, height=self.TITLE_H - 1)
-
-    @staticmethod
-    def _clock():
-        return time.strftime("%H:%M:%S")
-
-    def title_right_width(self, cv):
-        return cv.text_width(self._clock(), cv.bold) + 6
-
-    def health(self):
-        """Worst state of all Status rows: True / None (warning) / False"""
-        states = [i.state() for i in self.items if isinstance(i, Status)]
-        if False in states:
-            return False
-        if None in states:
-            return None
-        return True
 
 
 class Confirm(Screen):
@@ -337,7 +293,7 @@ class LogView(Screen):
     long push / back = cancel).
 
     In live mode the cursor is hidden after `cursor_timeout` s without input;
-    the first turn or push then only shows it again (like on Home).
+    the first turn or push then only shows it again (like Menu cursor_timeout).
 
     log = LogView("Log")            # attaches a LogHandler to the root logger
     """
@@ -646,26 +602,21 @@ class Gui:
     gui.run()           # blocking loop
     # or call gui.tick() regularly from your own loop / thread
 
-    leds: optional function gui -> (leda, ledb), called on every redraw.
-          Default: LED A (1U) / LED (legacy) shows Home.health().
+    leds: optional function gui -> (leda, ledb), called every tick.
+          Default: the worst Status on the home screen (green / orange / red).
 
-    Inputs are read every tick (fps). The screen is only rendered after an
-    input / navigation, or every `refresh` seconds to show new values. Call
-    gui.invalidate() to force a redraw on the next tick (e.g. from a PV
-    callback). A frame is sent to the board only if it differs from the last one.
+    The screen is rendered every tick; a frame or LED state is sent to the
+    board only if it differs from the last one.
     """
 
-    def __init__(self, board, home, idle_timeout=120, fps=30, leds=None, refresh=0.1):
+    def __init__(self, board, home, idle_timeout=120, fps=30, leds=None):
         self.board = board
         self.home = home
         self.stack = [home]
         self.idle_timeout = idle_timeout
         self.period = 1 / fps
-        self.refresh = refresh
         self.leds = leds if leds is not None else self.default_leds
         self.cv = Canvas()
-        self._invalid = True
-        self._t_draw = 0.0
         self._t_input = time.monotonic()
         self._last_fb = None
         self._last_leds = None
@@ -704,15 +655,10 @@ class Gui:
         self._enc = enc
         return n
 
-    def invalidate(self):
-        """render the screen on the next tick"""
-        self._invalid = True
-
     def handle(self, ev, n=0):
         ev &= ~(EV.ROT_CW | EV.ROT_CCW)  # ticks come from read_ticks()
         if ev & ~(EV.ENC | EV.BACK) or n:
             self._t_input = time.monotonic()
-            self._invalid = True
         if ev & EV.BACK_L:
             self.go_home()
             return
@@ -727,12 +673,6 @@ class Gui:
         if self.idle_timeout and now - self._t_input > self.idle_timeout:
             self.go_home()
             self._t_input = now
-            self._invalid = True
-        if not self._invalid and now - self._t_draw < self.refresh:
-            self.board.draw()
-            return
-        self._invalid = False
-        self._t_draw = now
         self.cv.clear()
         self.screen.draw(self.cv, self)
         fb = self.cv.tobytes()
@@ -743,7 +683,6 @@ class Gui:
         if leds != self._last_leds:
             self.board.set_led(*leds)
             self._last_leds = leds
-        self.board.draw()
 
     def run(self):
         while True:
@@ -753,6 +692,6 @@ class Gui:
 
     @staticmethod
     def default_leds(gui):
-        h = gui.home.health() if isinstance(gui.home, Home) else True
-        c = {True: 2, None: 3, False: 1}[h]  # green / orange / red
+        states = [i.state() for i in getattr(gui.home, "items", []) if isinstance(i, Status)]
+        c = 1 if False in states else 3 if None in states else 2  # red / orange / green
         return (c, c)
