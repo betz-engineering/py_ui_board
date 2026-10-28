@@ -331,7 +331,7 @@ def test_logview_scroll_and_level():
 
 def test_wrap_text():
     from py_ui_board import Canvas
-    from py_ui_board.gui import wrap_text
+    from py_ui_board.log_view import wrap_text
 
     cv = Canvas()
     msg = "LMX2594_DAC: Changing Reg 0x2c from 0x01 to 0x03. Fix the .tcs! " + "x" * 80

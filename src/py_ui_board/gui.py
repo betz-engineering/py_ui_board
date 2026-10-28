@@ -317,7 +317,7 @@ class Gui:
     def read_ticks(self):
         """Encoder ticks since the last call, from the absolute (int16) hardware
         counter. Can be several ticks per frame when the encoder is turned fast."""
-        enc = self.board.get_encoder_ticks(delta=False)
+        enc = self.board.get_encoder_ticks()
         if self._enc is None:
             self._enc = enc
         n = ((enc - self._enc + 0x8000) & 0xFFFF) - 0x8000  # int16 wrap around

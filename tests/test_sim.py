@@ -35,7 +35,7 @@ def test_short_long_and_ticks():
 
 
 def test_legacy():
-    ui = UiBoard(legacy=True)
+    ui = UiBoard(is_legacy=True)
     key(pygame.K_BACKSPACE, True)
     key(pygame.K_BACKSPACE, False)
     assert ui.get_event_flags() == 0
