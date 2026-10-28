@@ -65,7 +65,7 @@ class UiBoard:
         legacy=True: ui_board (1 red/green LED, no back button)
         legacy=False: ui_board_1u (2 RGB LEDs, encoder button + back button)
         """
-        self.legacy = legacy
+        self.legacy = is_legacy
         self.scale = scale
 
         # We keep some state here to generate the encoder EV events
@@ -80,7 +80,7 @@ class UiBoard:
         self._led_area = 64 * s
         w = OLED_W * s + 2 * self._margin + self._led_area
         h = OLED_H * s + 2 * self._margin
-        title = "ui_board (legacy)" if legacy else "ui_board_1u"
+        title = "ui_board (legacy)" if is_legacy else "ui_board_1u"
         self._win = pygame.display.set_mode((w, h))
         pygame.display.set_caption(f"{title} simulator")
         self._font = pygame.font.Font(None, 6 * s)

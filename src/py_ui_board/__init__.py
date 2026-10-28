@@ -7,8 +7,9 @@ __version__ = "0.1.0"
 
 from .events import EV
 from .gfx import Canvas
-from .gui import Confirm, Gui, LogDetail, LogHandler, LogView, Menu, Screen
+from .gui import Confirm, Gui, Menu, Screen
 from .items import Action, Back, Check, ColumnBreak, Edit, Item, Link, Permit, Separator, Status, Text, Value
+from .log_view import LogDetail, LogHandler, LogView
 from .pv import FakeRecord, FuncSource, RecordSource, Source, source
 
 __all__ = [
