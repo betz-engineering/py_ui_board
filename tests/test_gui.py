@@ -365,6 +365,60 @@ def test_softioc_record():
     assert source(builder.aIn("RB")).writable is False
 
 
+def test_softioc_db_record():
+    """records without RecordWrapper (devIocStats) fall back to DbSource"""
+    import pytest
+    from softioc import builder, softioc
+
+    from py_ui_board import DbSource, RecordSource, source
+
+    softioc.devIocStats("T:IOC")
+    s = source("T:IOC:MEM_FREE")
+    assert isinstance(s, DbSource)
+    assert (s.label, s.egu, s.writable) == ("Free Memory", "byte", False)
+    assert s.get() is None  # no iocInit
+    assert s.text() == "---"
+    assert source("T:IOC:UPTIME").rtype == "stringin"
+    assert source("T:IOC:SYSRESET").writable is False
+    reset = source("T:IOC:SYSRESET", writable=True)
+    assert reset.writable is True
+    with pytest.raises(RuntimeError):
+        reset.set(1)  # IOC not running: refused before reaching C
+    with pytest.raises(KeyError):
+        source("T:IOC:NOPE")
+    builder.SetDeviceName("T")
+    builder.aOut("DBTEST")
+    assert isinstance(source("T:DBTEST"), RecordSource)
+
+
+_IOC_SCRIPT = """
+import time
+from softioc import asyncio_dispatcher, builder, softioc
+from py_ui_board import source
+softioc.devIocStats("T:IOC")
+builder.LoadDatabase()
+softioc.iocInit(asyncio_dispatcher.AsyncioDispatcher())
+time.sleep(1.5)
+assert isinstance(source("T:IOC:UPTIME").get(), str)
+assert source("T:IOC:HEARTBEAT").get() >= 1
+s = source("T:IOC:CA_UPD_TIME")
+assert s.writable
+s.set(42.5)
+assert s.get() == 42.5
+print("OK")
+"""
+
+
+def test_softioc_db_record_running():
+    """read and write database records on a running IOC (iocInit only works once per process)"""
+    import subprocess
+    import sys
+
+    r = subprocess.run([sys.executable, "-c", _IOC_SCRIPT], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "OK" in r.stdout
+
+
 if __name__ == "__main__":
     for name, f in list(globals().items()):
         if name.startswith("test_"):

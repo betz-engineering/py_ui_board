@@ -1,5 +1,9 @@
 """Data sources for widgets: softioc records, record names, plain functions.
 
+A record name is looked up among the python (builder) records first. Names of
+records which only exist in the IOC database (e.g. from softioc.devIocStats())
+fall back to DbSource.
+
 A widget never talks to a record directly; it wraps whatever it gets with
 `source()` and then uses the uniform interface:
 
@@ -22,9 +26,19 @@ def _record_wrapper():
 
 _ENUM_FIELDS = ["ZR", "ON", "TW", "TH", "FR", "FV", "SX", "SV", "EI", "NI", "TE", "EL", "TV", "TT", "FT", "FF"]
 _OUT_TYPES = {"ao", "bo", "longout", "int64out", "mbbo", "stringout", "long_stringout", "waveform_out"}
+_META_FIELDS = ["DESC", "EGU", "PREC", "DRVL", "DRVH", "LOPR", "HOPR", "ZNAM", "ONAM"] + [
+    f + "ST" for f in _ENUM_FIELDS
+]
+# record types DbSource supports, and how their VAL is transported
+_DB_KINDS = {
+    **dict.fromkeys(["ai", "ao", "calc", "calcout", "sub"], "double"),
+    **dict.fromkeys(["longin", "longout"], "long"),
+    **dict.fromkeys(["bi", "bo", "mbbi", "mbbo"], "enum"),
+    **dict.fromkeys(["stringin", "stringout"], "string"),
+}
 
 
-def find_record(name):
+def find_record(name: str):
     """Look up a softioc record by its full PV name"""
     rw = _record_wrapper()
     if rw is not None:
@@ -39,16 +53,16 @@ class Source:
 
     label = ""
     egu = ""
-    prec = None
-    lo = None
-    hi = None
-    enums = None  # list of strings for bi/bo/mbbi/mbbo
+    prec: int | None = None
+    lo: float | None = None
+    hi: float | None = None
+    enums: list[str] | None = None  # list of strings for bi/bo/mbbi/mbbo
     writable = False
 
     def get(self):
         raise NotImplementedError
 
-    def set(self, value):
+    def set(self, value) -> None:
         raise TypeError(f"{self.label} is read only")
 
     def text(self, value=None):
@@ -71,6 +85,25 @@ class Source:
         return str(value)
 
 
+def _apply_fields(s: Source, fields, name: str):
+    """Set the metadata of Source `s` from a {field: string} dict"""
+    s.label = fields.get("DESC") or name
+    s.egu = fields.get("EGU", "")
+    p = fields.get("PREC")
+    s.prec = int(p) if p is not None else None
+    lo = fields.get("DRVL", fields.get("LOPR"))
+    hi = fields.get("DRVH", fields.get("HOPR"))
+    s.lo = float(lo) if lo is not None else None
+    s.hi = float(hi) if hi is not None else None
+    if "ZNAM" in fields or "ONAM" in fields:
+        s.enums = [fields.get("ZNAM", "0"), fields.get("ONAM", "1")]
+    elif any(f + "ST" in fields for f in _ENUM_FIELDS):
+        names = [fields.get(f + "ST") for f in _ENUM_FIELDS]
+        while names and names[-1] is None:
+            names.pop()
+        s.enums = [n if n is not None else str(i) for i, n in enumerate(names)]
+
+
 class FuncSource(Source):
     """Value from a python function (and optionally written by another one)"""
 
@@ -86,7 +119,8 @@ class FuncSource(Source):
     def set(self, value):
         if self._set is None:
             super().set(value)
-        self._set(value)
+        else:
+            self._set(value)
 
 
 class RecordSource(Source):
@@ -95,23 +129,8 @@ class RecordSource(Source):
 
     def __init__(self, rec):
         self.rec = rec
-        fields = self._fields(rec)
         self.rtype = type(rec._RecordWrapper__device).__name__
-        self.label = fields.get("DESC") or str(rec)
-        self.egu = fields.get("EGU", "")
-        p = fields.get("PREC")
-        self.prec = int(p) if p is not None else None
-        lo = fields.get("DRVL", fields.get("LOPR"))
-        hi = fields.get("DRVH", fields.get("HOPR"))
-        self.lo = float(lo) if lo is not None else None
-        self.hi = float(hi) if hi is not None else None
-        if "ZNAM" in fields or "ONAM" in fields:
-            self.enums = [fields.get("ZNAM", "0"), fields.get("ONAM", "1")]
-        elif any(f + "ST" in fields for f in _ENUM_FIELDS):
-            names = [fields.get(f + "ST") for f in _ENUM_FIELDS]
-            while names and names[-1] is None:
-                names.pop()
-            self.enums = [n if n is not None else str(i) for i, n in enumerate(names)]
+        _apply_fields(self, self._fields(rec), str(rec))
         self.writable = self.rtype in _OUT_TYPES
 
     @staticmethod
@@ -129,6 +148,39 @@ class RecordSource(Source):
         if not self.writable:
             super().set(value)
         self.rec.set(value)
+
+
+class DbSource(Source):
+    """Any record of the IOC database by name, also ones without a python
+    RecordWrapper (e.g. loaded from a .db file by softioc.devIocStats()).
+    Metadata is available once the database is loaded, values after iocInit().
+
+    set() processes the record in the calling thread. Don't write records
+    which forward-link into python records (GIL vs. record lock deadlock).
+    Records without an _OUT_TYPES type (e.g. the sub record ioc:SYSRESET)
+    can be made writable with source(name, writable=True)."""
+
+    def __init__(self, name: str):
+        from . import epics_db
+
+        self._db = epics_db
+        self.name = name
+        self.rtype, fields = epics_db.static_fields(name, _META_FIELDS)
+        self.kind = _DB_KINDS.get(self.rtype)
+        if self.kind is None:
+            raise TypeError(f"{name}: record type {self.rtype} is not supported")
+        _apply_fields(self, fields, name)
+        self.writable = self.rtype in _OUT_TYPES
+
+    def get(self):
+        if not self._db.ioc_running():
+            return None
+        return self._db.get_value(self.name, self.kind)
+
+    def set(self, value):
+        if not self.writable:
+            super().set(value)
+        self._db.put_value(self.name, self.kind, value)
 
 
 class FakeRecord(Source):
@@ -152,7 +204,13 @@ def source(x, **overrides):
     if isinstance(x, Source):
         s = x
     elif isinstance(x, str):
-        s = RecordSource(find_record(x))
+        try:
+            rec = find_record(x)
+        except KeyError:
+            if _record_wrapper() is None:
+                raise
+            rec = None
+        s = RecordSource(rec) if rec is not None else DbSource(x)
     elif _record_wrapper() is not None and isinstance(x, _record_wrapper()):
         s = RecordSource(x)
     elif callable(x):

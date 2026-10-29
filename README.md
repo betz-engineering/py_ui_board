@@ -105,6 +105,18 @@ Menu rows (`py_ui_board.items`). Wherever a value is expected you can pass a sof
 record, a record name, a function, or a `Source`. The keyword arguments `label`, `egu`,
 `prec`, `lo`, `hi`, `enums` override the metadata from the record.
 
+Record names that are not python (builder) records are looked up in the IOC database
+instead (`DbSource`), e.g. the ones loaded by `softioc.devIocStats("LLRF:ioc")`.
+Their values show "---" until `iocInit()`. Only plain record types are supported
+(ai/ao, longin/longout, bi/bo, mbbi/mbbo, stringin/stringout, calc/calcout, sub), and only
+out records are writable unless you pass `writable=True`:
+
+```python
+Value("LLRF:ioc:MEM_FREE", prec=0)
+Value("LLRF:ioc:UPTIME")
+Action("Reboot IOC", lambda: source("LLRF:ioc:SYSRESET", writable=True).set(1), confirm="Reboot?")
+```
+
 | Widget                         | Description                                                    |
 |--------------------------------|----------------------------------------------------------------|
 | `Value(src)`                   | label + formatted value + unit, read only                      |
