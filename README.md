@@ -117,6 +117,10 @@ Value("LLRF:ioc:UPTIME")
 Action("Reboot IOC", lambda: source("LLRF:ioc:SYSRESET", writable=True).set(1), confirm="Reboot?")
 ```
 
+To see which records exist, dump all of them with their fields from the IOC REPL:
+`from py_ui_board.epics_db import dump_csv; dump_csv("pvs.csv")` (one row per field;
+`all_fields=True` includes default values too).
+
 | Widget                         | Description                                                    |
 |--------------------------------|----------------------------------------------------------------|
 | `Value(src)`                   | label + formatted value + unit, read only                      |

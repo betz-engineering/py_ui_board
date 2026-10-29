@@ -3,8 +3,15 @@ which have no python RecordWrapper (e.g. the ones loaded by devIocStats()).
 
 Metadata comes from dbStaticLib (available as soon as the .db file is loaded),
 values from dbGetField / dbPutField (only after iocInit()).
+
+records() / dump_csv() list every record of the IOC with its fields, e.g. in
+the IOC REPL:
+
+    from py_ui_board.epics_db import dump_csv
+    dump_csv("pvs.csv")
 """
 
+import csv
 from ctypes import addressof, c_char, c_char_p, c_double, c_int, c_int32, c_long, c_uint16, c_void_p
 from functools import cache
 from types import SimpleNamespace
@@ -30,6 +37,15 @@ def _lib():
         dbGetRecordTypeName=fn("dbGetRecordTypeName", c_char_p, c_void_p),
         dbGetString=fn("dbGetString", c_char_p, c_void_p),
         dbIsDefaultValue=fn("dbIsDefaultValue", c_int, c_void_p),
+        dbIsAlias=fn("dbIsAlias", c_int, c_void_p),
+        dbFirstRecordType=fn("dbFirstRecordType", c_long, c_void_p),
+        dbNextRecordType=fn("dbNextRecordType", c_long, c_void_p),
+        dbFirstRecord=fn("dbFirstRecord", c_long, c_void_p),
+        dbNextRecord=fn("dbNextRecord", c_long, c_void_p),
+        dbGetRecordName=fn("dbGetRecordName", c_char_p, c_void_p),
+        dbFirstField=fn("dbFirstField", c_long, c_void_p, c_int),
+        dbNextField=fn("dbNextField", c_long, c_void_p, c_int),
+        dbGetFieldName=fn("dbGetFieldName", c_char_p, c_void_p),
         db_get_field=imports.db_get_field,
         db_put_field_process=imports.db_put_field_process,
         # kind: (DBR type, ctypes buffer)
@@ -65,6 +81,50 @@ def static_fields(name, fields):
         return rtype, vals
     finally:
         lib.dbFreeEntry(entry)
+
+
+def records(all_fields=False):
+    """Yield (name, rtype, {field: string}) for every record of the IOC (no
+    aliases). Fields: VAL plus the non-default ones settable in a .db file, or
+    all of those with all_fields=True. After iocInit the values are live, but
+    read without locking: fine for diagnostics, not for control."""
+    lib = _lib()
+    entry = lib.dbAllocEntry(lib.pdbbase.value)
+    try:
+        st = lib.dbFirstRecordType(entry)
+        while st == 0:
+            rtype = lib.dbGetRecordTypeName(entry).decode()
+            sr = lib.dbFirstRecord(entry)
+            while sr == 0:
+                if not lib.dbIsAlias(entry):
+                    fields = {}
+                    sf = lib.dbFirstField(entry, 1)  # 1: only fields settable in a .db file
+                    while sf == 0:
+                        f = lib.dbGetFieldName(entry).decode()
+                        if f == "VAL" or all_fields or not lib.dbIsDefaultValue(entry):
+                            s = lib.dbGetString(entry)
+                            if s is not None:
+                                fields[f] = s.decode(errors="replace")
+                        sf = lib.dbNextField(entry, 1)
+                    yield lib.dbGetRecordName(entry).decode(), rtype, fields
+                sr = lib.dbNextRecord(entry)
+            st = lib.dbNextRecordType(entry)
+    finally:
+        lib.dbFreeEntry(entry)
+
+
+def dump_csv(path, all_fields=False):
+    """Write all records to a csv file, one row per field:
+    name, type, field, value. Returns the number of records."""
+    n = 0
+    with open(path, "w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(["name", "type", "field", "value"])
+        for name, rtype, fields in records(all_fields):
+            n += 1
+            for f, v in fields.items():
+                w.writerow([name, rtype, f, v])
+    return n
 
 
 def get_value(name, kind):

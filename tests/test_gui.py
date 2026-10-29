@@ -405,6 +405,18 @@ s = source("T:IOC:CA_UPD_TIME")
 assert s.writable
 s.set(42.5)
 assert s.get() == 42.5
+
+import csv, tempfile
+from py_ui_board.epics_db import dump_csv, records
+recs = {name: (rtype, fields) for name, rtype, fields in records()}
+assert recs["T:IOC:HEARTBEAT"][0] == "calcout"
+assert float(recs["T:IOC:HEARTBEAT"][1]["VAL"]) >= 1  # live value
+assert "T:IOC:SysReset" not in recs  # no aliases
+with tempfile.NamedTemporaryFile(suffix=".csv") as f:
+    assert dump_csv(f.name) == len(recs)
+    rows = list(csv.reader(open(f.name)))
+assert rows[0] == ["name", "type", "field", "value"]
+assert ["T:IOC:CA_UPD_TIME", "ao", "VAL", "42.5"] in rows
 print("OK")
 """
 
