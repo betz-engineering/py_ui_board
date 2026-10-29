@@ -84,11 +84,14 @@ class Value(Item):
         super().__init__(self.src.label, goto)
         self.selectable = False
 
-    def value_text(self, value=None):
+    def value_text(self, value=None, src=None):
+        """value (default: the current one of src) with unit. src: Source
+        whose metadata formats it (default: self.src)"""
+        src = src or self.src
         if self.fmt:
-            return self.fmt(self.src.get() if value is None else value)
-        t = self.src.text(value)
-        return f"{t} {self.src.egu}" if self.src.egu else t
+            return self.fmt(src.get() if value is None else value)
+        t = src.text(value)
+        return f"{t} {src.egu}" if src.egu else t
 
     def draw(self, cv, x, y, w, h, selected, editing):
         c = self.fg(selected)
@@ -116,16 +119,29 @@ class Edit(Value):
     Acceleration: the encoder speed (ticks/s, smoothed) is estimated from the
     ticks per frame. Above each ACCEL threshold the step is multiplied by the
     given factor, e.g. ((15, 10), (50, 100)): > 15 ticks/s -> 10x, > 50 -> 100x.
+
+    Read-back and set-point in separate records:
+
+        Edit("LLRF:AMP:RBV", output_pv="LLRF:AMP")
+
+    output_pv: editing starts from its value (the set-point) and the edited
+               value is written there; its metadata (limits, enums, precision)
+               is used while editing. The row shows src.
     """
 
     ACCEL = ((25, 10), (50, 100))  # (ticks/s, step multiplier), ascending
     ACCEL_PAUSE = 0.25  # s without ticks after which the speed estimate restarts
 
-    def __init__(self, src, label=None, step=None, lo=None, hi=None, on_write=None, **kw):
+    def __init__(self, src, label=None, step=None, lo=None, hi=None, on_write=None, output_pv=None, **kw):
         super().__init__(src, label=label, lo=lo, hi=hi, **kw)
+        if output_pv is None:
+            self.out = self.src
+        else:
+            meta = {k: kw[k] for k in ("egu", "prec", "enums") if k in kw}
+            self.out = source(output_pv, lo=lo, hi=hi, **meta)
         self.selectable = True
         if step is None:
-            step = 10.0**-self.src.prec if self.src.prec else 1
+            step = 10.0**-self.out.prec if self.out.prec else 1
         self.step = step
         self.on_write = on_write
         self.edit_value = None
@@ -133,23 +149,26 @@ class Edit(Value):
         self._speed = 0.0
 
     def activate(self, gui):
-        self.edit_value = self.src.get()
+        self.edit_value = self.out.get()
+        if self.edit_value is None:  # no value yet (e.g. IOC not running)
+            return False
         self._t_last = 0.0  # no acceleration on the first ticks
         return True
 
     def adjust(self, steps):
         v = self.edit_value
-        if self.src.enums is not None:
-            n = len(self.src.enums)
+        out = self.out
+        if out.enums is not None:
+            n = len(out.enums)
             self.edit_value = (int(v) + steps) % n
             return
         v = v + steps * self.step * self._multiplier(steps)
-        if self.src.lo is not None and self.src.hi is not None and self.src.lo < self.src.hi:
-            v = max(self.src.lo, min(self.src.hi, v))
+        if out.lo is not None and out.hi is not None and out.lo < out.hi:
+            v = max(out.lo, min(out.hi, v))
         if isinstance(self.edit_value, int) and isinstance(self.step, int):
             v = int(v)
-        elif self.src.prec is not None:
-            v = round(v, self.src.prec)  # no float drift
+        elif out.prec is not None:
+            v = round(v, out.prec)  # no float drift
         self.edit_value = v
 
     def _multiplier(self, steps):
@@ -170,7 +189,7 @@ class Edit(Value):
         return mult
 
     def commit(self):
-        self.src.set(self.edit_value)
+        self.out.set(self.edit_value)
         if self.on_write:
             self.on_write(self.edit_value)
         self.edit_value = None
@@ -180,7 +199,7 @@ class Edit(Value):
 
     def draw(self, cv, x, y, w, h, selected, editing):
         c = self.fg(selected)
-        vt = self.value_text(self.edit_value if editing else None)
+        vt = self.value_text(self.edit_value, self.out) if editing else self.value_text()
         vw = cv.text_width(vt)
         uy = y + h - 2  # underline: marks the value as editable
         aw = 0
@@ -261,26 +280,30 @@ class Permit(Item):
     Permit("Fast permit", fast_ok, software_latch=True)  # latch kept in software
     Permit("Fast permit", fast_ok, latched=fast_latch)   # latch from hardware / record
     Permit("Fast permit", fast_ok, latched=fast_latch, reset=reset_fast)
+    Permit("Fast permit", fast_ok, latched=fast_latch, output_pv="LLRF:FAST_RESET")
 
     latched:        source of the latched permit (square). None: no square.
     software_latch: keep the latch in software instead (latched is ignored): it
                     trips when the permit drops and stays tripped until a push.
     reset:          function called on a push to reset the latch (also clears
-                    the software latch). Interactive rows (reset given, or
-                    software latch) are marked with a dotted underline.
+                    the software latch).
+    output_pv:      record which is written to 1 on a push to reset the latch.
+    Interactive rows (reset, output_pv or software latch) are marked with a
+    dotted underline.
     """
 
     SIZE = 8  # px, diameter of the circle / side of the square
 
-    def __init__(self, src, label, latched=None, reset=None, software_latch=False, goto=None):
+    def __init__(self, src, label, latched=None, reset=None, software_latch=False, goto=None, output_pv=None):
         self.src = source(src, label=label)
         super().__init__(self.src.label, goto)
         self.software_latch = software_latch
         self.latched_src = source(latched) if latched is not None and not software_latch else None
         self.has_latch = software_latch or self.latched_src is not None
         self.reset = reset
+        self.out = source(output_pv) if output_pv is not None else None
         self._sw_latch = True  # software latch: permit OK since the last reset
-        self.selectable = reset is not None or software_latch
+        self.selectable = reset is not None or self.out is not None or software_latch
 
     def permit(self):
         """instantaneous permit"""
@@ -303,6 +326,8 @@ class Permit(Item):
         return self._sw_latch
 
     def activate(self, gui):
+        if self.out is not None:
+            self.out.set(1)
         if self.reset is not None:
             self.reset()
         self._sw_latch = self.permit()
@@ -331,17 +356,25 @@ class Permit(Item):
 
 
 class Check(Item):
-    """Checkbox. toggle=True lets the user flip it with a push."""
+    """Checkbox. toggle=True lets the user flip it with a push.
 
-    def __init__(self, src, label=None, toggle=False, goto=None):
+    output_pv: the flipped state of src is written there instead of to src
+               (src: read-back of the current state, output_pv: its set-point).
+               Implies toggle=True.
+
+        Check("LLRF:LOOP:RBV", output_pv="LLRF:LOOP")
+    """
+
+    def __init__(self, src, label=None, toggle=False, goto=None, output_pv=None):
         self.src = source(src, label=label)
         super().__init__(self.src.label, goto)
-        self.toggle = toggle
-        self.selectable = toggle and self.src.writable
+        self.out = source(output_pv) if output_pv is not None else self.src
+        self.toggle = toggle or output_pv is not None
+        self.selectable = self.toggle and self.out.writable
 
     def activate(self, gui):
         if self.toggle:
-            self.src.set(int(not self.src.get()))
+            self.out.set(int(not self.src.get()))
         return False
 
     def draw(self, cv, x, y, w, h, selected, editing):

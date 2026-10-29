@@ -351,6 +351,43 @@ def test_antialiased_shape_cache():
     assert 0 < cv.surf.get_at((0, 0))[0] < 255  # corner is antialiased
 
 
+def test_output_pv():
+    """read-back in src, set-point written to output_pv"""
+    from py_ui_board import Check, Permit
+
+    rbv = FakeRecord(1.23, "Amp RBV", "MV", prec=2)
+    sp = FakeRecord(1.0, "Amp SP", "MV", prec=1, lo=0, hi=2, writable=True)
+    e = Edit(rbv, output_pv=sp)
+    assert e.label == "Amp RBV" and e.step == 0.1  # step from the output's PREC
+    assert e.activate(None) and e.edit_value == 1.0  # starts from the set-point
+    for _ in range(15):
+        e.adjust(1)  # clamped to the output's limits
+    e.commit()
+    assert (sp.value, rbv.value) == (2, 1.23)
+    assert not Edit(rbv, output_pv=FakeRecord(None, writable=True)).activate(None)  # no value yet: no edit
+
+    mode_rbv = FakeRecord(0, "Mode")
+    mode = FakeRecord(0, enums=["A", "B", "C"], writable=True)
+    e3 = Edit(mode_rbv, output_pv=mode)
+    e3.activate(None)
+    e3.adjust(-1)  # enums of the output, wraps around
+    e3.commit()
+    assert mode.value == 2
+
+    loop_rbv, loop = FakeRecord(1, "Loop"), FakeRecord(1, writable=True)
+    c = Check(loop_rbv, output_pv=loop)  # implies toggle
+    assert c.selectable
+    c.activate(None)
+    assert (loop.value, loop_rbv.value) == (0, 1)  # inverted read-back -> set-point
+    assert not Check(loop_rbv, output_pv=FakeRecord(0)).selectable  # read-only output
+
+    reset = FakeRecord(0, writable=True)
+    p = Permit(FakeRecord(1), "Fast", latched=FakeRecord(0), output_pv=reset)
+    assert p.selectable
+    p.activate(None)
+    assert reset.value == 1
+
+
 def test_named_fake_record():
     """named FakeRecords are found by name, like real records (mockups)"""
     import pytest

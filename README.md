@@ -64,8 +64,8 @@ llrf = Menu(
 clocks = Menu(
     "Clocks",
     [
-        Status(None, ref_ok),
-        Status(None, pll_ok, sticky=True),  # remembers errors until clicked
+        Status(ref_ok),
+        Status(pll_ok, sticky=True),  # remembers errors until clicked
     ],
     columns=2,
 )
@@ -81,8 +81,8 @@ menu = Menu("Main menu", [llrf, clocks, interlock, LogView("Log")])
 home = Menu(
     "RF Station",
     [
-        Status("Clocks", lambda: ref_ok.get() and pll_ok.get(), goto=clocks),
-        Status("Interlock", permit, goto=interlock),
+        Status(lambda: ref_ok.get() and pll_ok.get(), "Clocks", goto=clocks),
+        Status(permit, "Interlock", goto=interlock),
         Value(amp_rb, label="Amp", goto=llrf),
         Text("IP", lambda: "10.0.0.1"),
         menu,
@@ -143,16 +143,25 @@ To see which records exist, dump all of them with their fields from the IOC REPL
 |--------------------------------|----------------------------------------------------------------|
 | `Value(src)`                   | label + formatted value + unit, read only                      |
 | `Text(label, func)`            | free text (IP address, git hash, ...)                          |
-| `Edit(src, step=...)`          | editable number (clamped to limits, step × 10 / × 100 above 15 / 50 ticks/s, see `Edit.ACCEL`) or enum |
-| `Status(label, src, ok=..., sticky=...)` | OK / FAIL / WARN indicator                           |
-| `Check(src, toggle=False)`     | check box                                                      |
+| `Edit(src, step=..., output_pv=...)` | editable number (clamped to limits, step × 10 / × 100 above 15 / 50 ticks/s, see `Edit.ACCEL`) or enum |
+| `Status(src, label, ok=..., sticky=...)` | OK / FAIL / WARN indicator                           |
+| `Check(src, toggle=False, output_pv=...)` | check box                                           |
 | `Action(label, func, confirm=...)` | button, optionally with a yes/no question                  |
-| `Permit(label, src, latched=..., reset=..., software_latch=False)` | interlock permit: circle = instantaneous, square = latched (only with `latched` or `software_latch`; filled = OK); push resets the latch |
+| `Permit(src, label, latched=..., reset=..., software_latch=False, output_pv=...)` | interlock permit: circle = instantaneous, square = latched (only with `latched` or `software_latch`; filled = OK); push resets the latch |
 | `Separator(label)`             | heading, not selectable                                        |
 | `ColumnBreak()`                | multi-column menus: the following items start in the next column (or next page) |
 | `Back()`                       | added automatically as the last row of every `Menu`            |
 
 Every row takes `goto=screen` to open that screen when clicked.
+
+When the read-back and the set-point are separate records (`<name>:RBV` and `<name>`),
+the rows that write take `output_pv`. The row shows `src`, and writes go to `output_pv`:
+
+```python
+Edit(P + "amp:RBV", output_pv=P + "amp")    # edits start from the set-point
+Check(P + "loop:RBV", output_pv=P + "loop") # push writes the inverted read-back
+Permit(P + "fast", "Fast", latched=P + "fast:LATCHED", output_pv=P + "fast:RESET")  # push writes 1
+```
 
 Screens (`py_ui_board.gui`):
 

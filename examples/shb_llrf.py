@@ -1,8 +1,5 @@
 #!/usr/bin/env python3
-"""GUI demo on the simulator with fake records (placeholder screens).
-
-Run with: python -m py_ui_board.demo [--legacy]  or  py-ui-board-demo
-"""
+"""Mockup GUI for the linac / SHB LLRF project."""
 
 import argparse
 import datetime

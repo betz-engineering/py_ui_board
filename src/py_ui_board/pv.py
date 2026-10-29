@@ -251,7 +251,7 @@ def _parse_val(s, kind):
         return None
 
 
-def load_fake_records(path):
+def load_fake_records(path: str):
     """Create a named FakeRecord for every record of an IOC dump (made with
     epics_db.dump_csv()), with the dumped value and metadata, for mockups.
     Names which already have a FakeRecord are skipped, so create hand-made ones
