@@ -351,6 +351,62 @@ def test_antialiased_shape_cache():
     assert 0 < cv.surf.get_at((0, 0))[0] < 255  # corner is antialiased
 
 
+def test_named_fake_record():
+    """named FakeRecords are found by name, like real records (mockups)"""
+    import pytest
+
+    from py_ui_board import source
+    from py_ui_board.pv import find_record
+
+    amp = FakeRecord(1.5, name="MOCK:AMP", DESC="Amplitude", EGU="MV", PREC=3, DRVL=0, DRVH=5, writable=True)
+    FakeRecord(0, name="MOCK:LOOP", ZNAM="Open", ONAM="Closed")
+    FakeRecord(2, name="MOCK:SRC", ZRST="A", TWST="C", egu="x")  # lower case overrides
+    assert find_record("MOCK:AMP") is amp
+    s = source("MOCK:AMP")
+    assert (s.label, s.egu, s.prec, s.lo, s.hi, s.writable) == ("Amplitude", "MV", 3, 0, 5, True)
+    assert source("MOCK:LOOP").text() == "Open"
+    assert source("MOCK:LOOP").writable is False
+    src = source("MOCK:SRC")
+    assert (src.enums, src.egu, src.text()) == (["A", "1", "C"], "x", "C")
+    assert FakeRecord(0, name="MOCK:NODESC").label == "MOCK:NODESC"
+    # value is shared, metadata overrides stay local
+    v = source("MOCK:AMP", label="Amp")
+    v.set(2.5)
+    assert amp.get() == source("MOCK:AMP").get() == 2.5
+    assert (v.label, source("MOCK:AMP").label, amp.label) == ("Amp", "Amplitude", "Amplitude")
+    with pytest.raises(ValueError):
+        FakeRecord(0, name="MOCK:AMP")
+    with pytest.raises(TypeError):
+        FakeRecord(0, lable="typo")
+
+
+def test_load_fake_records():
+    """FakeRecords from a real IOC dump (epics_db.dump_csv())"""
+    from pathlib import Path
+
+    from py_ui_board import load_fake_records, source
+
+    P = "ALS_LLRF_LBL208:"
+    mine = FakeRecord(99, name=P + "ioc:CPU_CNT")  # hand-made one wins
+    path = Path(__file__).parent.parent / "examples" / "ioc_dump.csv"
+    recs = load_fake_records(path)
+    assert len(recs) == 258  # 259 records in the dump, CPU_CNT skipped
+    assert source(P + "ioc:CPU_CNT").get() == 99 and P + "ioc:CPU_CNT" not in recs
+    hb = source(P + "ioc:HEARTBEAT")
+    assert (hb.get(), hb.label, hb.writable) == (45.0, "1 Hz counter since startup", False)
+    fan = source(P + "pmbus:chassis_fan_speed_1:RBV")
+    assert (fan.text(), fan.egu, fan.writable) == ("5364", "RPM", False)
+    assert source(P + "pmbus:chassis_fan_speed_1").writable is True  # ao
+    acc = source(P + "ioc:ACCESS")
+    assert (acc.text(), acc.enums, acc.writable) == ("Running", ["Running", "Maintenance", "Test", "OFFLINE"], True)
+    assert isinstance(source(P + "ioc:TOD").get(), str)
+    assert source(P + "rf_control:amp_loop_enable").get() == 0  # longout -> int
+    assert source(P + "ioc:SYSRESET").get() == 0.0  # sub: no VAL in the dump
+    assert source(P + "ADC0:IWF").text() == "---"  # waveform: no value
+    assert load_fake_records(path) == {}  # all exist already
+    assert mine.get() == 99
+
+
 def test_softioc_record():
     from softioc import builder
 

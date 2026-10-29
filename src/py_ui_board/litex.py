@@ -128,7 +128,3 @@ class UiBoard:
     def get_event_flags(self):
         """returns the event-flags as defined in EV"""
         return EV(self.rc.regs.ui_event_flags.read() | self._get_rotate_events())
-
-
-if __name__ == "__main__":
-    main()

@@ -10,7 +10,7 @@ from .gfx import Canvas
 from .gui import Confirm, Gui, Menu, Screen
 from .items import Action, Back, Check, ColumnBreak, Edit, Item, Link, Permit, Separator, Status, Text, Value
 from .log_view import LogDetail, LogHandler, LogView
-from .pv import DbSource, FakeRecord, FuncSource, RecordSource, Source, source
+from .pv import DbSource, FakeRecord, FuncSource, RecordSource, Source, load_fake_records, source
 
 __all__ = [
     "EV",
@@ -39,5 +39,6 @@ __all__ = [
     "FuncSource",
     "RecordSource",
     "Source",
+    "load_fake_records",
     "source",
 ]

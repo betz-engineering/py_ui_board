@@ -1,8 +1,10 @@
 """Data sources for widgets: softioc records, record names, plain functions.
 
-A record name is looked up among the python (builder) records first. Names of
-records which only exist in the IOC database (e.g. from softioc.devIocStats())
-fall back to DbSource.
+A record name is looked up among the named FakeRecords first, then among the
+python (builder) records. Names of records which only exist in the IOC
+database (e.g. from softioc.devIocStats()) fall back to DbSource. So the same
+widget code runs as a mockup (FakeRecords with the real PV names) or on the
+real IOC. load_fake_records() creates these FakeRecords from an IOC dump.
 
 A widget never talks to a record directly; it wraps whatever it gets with
 `source()` and then uses the uniform interface:
@@ -13,6 +15,7 @@ A widget never talks to a record directly; it wraps whatever it gets with
     s.label, s.egu, s.prec, s.lo, s.hi, s.enums, s.writable
 """
 
+import csv
 import math
 import sys
 
@@ -38,8 +41,14 @@ _DB_KINDS = {
 }
 
 
+_fake_records: dict = {}  # name: FakeRecord
+
+
 def find_record(name: str):
-    """Look up a softioc record by its full PV name"""
+    """Look up a record by its full PV name: a named FakeRecord, or else a
+    softioc (python) record"""
+    if name in _fake_records:
+        return _fake_records[name]
     rw = _record_wrapper()
     if rw is not None:
         for r in rw._RecordWrapper__Instances:
@@ -184,18 +193,81 @@ class DbSource(Source):
 
 
 class FakeRecord(Source):
-    """Stand-in for a record, for demos and tests"""
+    """Stand-in for a record, for demos, tests and mockups.
 
-    def __init__(self, value=0.0, label="", egu="", prec=None, lo=None, hi=None, enums=None, writable=False):
+    With a name it is found by find_record() / source(name) before any softioc
+    record. Metadata can also be given as EPICS fields, like for softioc's
+    builder (DESC, EGU, PREC, DRVL, DRVH, LOPR, HOPR, ZNAM, ONAM, ZRST, ...);
+    the lower case arguments override them:
+
+        FakeRecord(1.5, name="LLRF:AMP", DESC="Amplitude", EGU="MV", PREC=3, DRVL=0, DRVH=5, writable=True)
+    """
+
+    def __init__(
+        self,
+        value=0.0,
+        label="",
+        egu="",
+        prec=None,
+        lo=None,
+        hi=None,
+        enums=None,
+        writable=False,
+        *,
+        name=None,
+        **fields,
+    ):
+        bad = [k for k in fields if not k.isupper()]
+        if bad:
+            raise TypeError(f"unexpected keyword arguments {bad} (EPICS fields are upper case)")
+        if name is not None and name in _fake_records:
+            raise ValueError(f"duplicate FakeRecord {name!r}")
         self.value = value
-        self.label, self.egu, self.prec = label, egu, prec
-        self.lo, self.hi, self.enums, self.writable = lo, hi, enums, writable
+        self.name = name
+        _apply_fields(self, fields, name or "")
+        for k, v in dict(label=label, egu=egu, prec=prec, lo=lo, hi=hi, enums=enums).items():
+            if v is not None and v != "":
+                setattr(self, k, v)
+        self.writable = writable
+        if name is not None:
+            _fake_records[name] = self
 
     def get(self):
         return self.value
 
     def set(self, value):
         self.value = value
+
+
+def _parse_val(s, kind):
+    """VAL string from an IOC dump -> python value (None: unsupported type)"""
+    if kind is None:
+        return None
+    if kind == "string":
+        return s or ""
+    try:
+        return float(s or 0) if kind == "double" else int(s or 0)
+    except ValueError:
+        return None
+
+
+def load_fake_records(path):
+    """Create a named FakeRecord for every record of an IOC dump (made with
+    epics_db.dump_csv()), with the dumped value and metadata, for mockups.
+    Names which already have a FakeRecord are skipped, so create hand-made ones
+    (e.g. animated) before. Returns {name: FakeRecord} of the new ones."""
+    recs = {}
+    with open(path, newline="") as fh:
+        for row in csv.DictReader(fh):
+            rtype, fields = recs.setdefault(row["name"], (row["type"], {}))
+            fields[row["field"]] = row["value"]
+    new = {}
+    for name, (rtype, fields) in recs.items():
+        if name in _fake_records:
+            continue
+        value = _parse_val(fields.pop("VAL", None), _DB_KINDS.get(rtype))
+        new[name] = FakeRecord(value, name=name, writable=rtype in _OUT_TYPES, **fields)
+    return new
 
 
 def source(x, **overrides):
@@ -210,7 +282,15 @@ def source(x, **overrides):
             if _record_wrapper() is None:
                 raise
             rec = None
-        s = RecordSource(rec) if rec is not None else DbSource(x)
+        if isinstance(rec, FakeRecord):
+            # own metadata (overrides must not leak into other users), shared value
+            s = FuncSource(
+                rec.get, rec.set if rec.writable else None, rec.label, rec.egu, rec.prec, rec.lo, rec.hi, rec.enums
+            )
+        elif rec is not None:
+            s = RecordSource(rec)
+        else:
+            s = DbSource(x)
     elif _record_wrapper() is not None and isinstance(x, _record_wrapper()):
         s = RecordSource(x)
     elif callable(x):

@@ -117,6 +117,24 @@ Value("LLRF:ioc:UPTIME")
 Action("Reboot IOC", lambda: source("LLRF:ioc:SYSRESET", writable=True).set(1), confirm="Reboot?")
 ```
 
+For a mockup without hardware, give `FakeRecord`s the real PV names. Record names are
+resolved to named FakeRecords first, so the same menu code runs as a mockup or on the IOC.
+Metadata can be written as EPICS fields, like in the `builder` calls:
+
+```python
+# mockup.py
+FakeRecord(1.5, name="LLRF:AMP", DESC="Amplitude", EGU="MV", PREC=3, DRVL=0, DRVH=5, writable=True)
+FakeRecord(0, name="LLRF:LOOP", DESC="Loop", ZNAM="Open", ONAM="Closed", writable=True)
+
+# menus.py, shared by mockup and real application
+Menu("LLRF", [Edit("LLRF:AMP"), Edit("LLRF:LOOP")])
+```
+
+Or create all of them at once from a dump of the real IOC (see below):
+`load_fake_records("ioc_dump.csv")`. It uses the dumped values and metadata, and makes
+out records writable. Records that already have a FakeRecord are skipped, so define
+hand-made ones (e.g. animated values) first.
+
 To see which records exist, dump all of them with their fields from the IOC REPL:
 `from py_ui_board.epics_db import dump_csv; dump_csv("pvs.csv")` (one row per field;
 `all_fields=True` includes default values too).
