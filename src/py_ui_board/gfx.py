@@ -92,7 +92,13 @@ class Canvas:
         if radius > 0:
 
             def draw(s, k):
-                pygame.draw.rect(s, (255, 255, 255), (0, 0, w * k, h * k), 0 if fill else k, border_radius=radius * k)
+                pygame.draw.rect(
+                    s,
+                    (255, 255, 255),
+                    (0, 0, w * k, h * k),
+                    0 if fill else k,
+                    border_radius=radius * k,
+                )
 
             self.shape(x, y, w, h, draw, c, key=("rect", w, h, fill, radius))
         else:
@@ -179,6 +185,16 @@ class Canvas:
         return self.icons.get_rect(ICONS.get(name, name)).width
 
     # -------------------------------------------------------------- output
-    def tobytes(self):
+    def tobytes(self, inverted=False):
         """8 bit greyscale, 1 byte per pixel, row major (256 * 64 bytes)"""
-        return pygame.image.tobytes(self.surf, "RGB")[::3]
+        out_surf = self.surf
+
+        if inverted:
+            # Create a temporary white surface of the same size
+            inv_surf = pygame.Surface(self.surf.get_size())
+            inv_surf.fill((255, 255, 255))
+            # Subtract your surface from white to invert it instantly
+            inv_surf.blit(self.surf, (0, 0), special_flags=pygame.BLEND_RGB_SUB)
+            out_surf = inv_surf
+
+        return pygame.image.tobytes(out_surf, "RGB")[::3]

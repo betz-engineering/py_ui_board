@@ -73,7 +73,14 @@ class Menu(Screen):
     COL_GAP = 5  # px between columns (the divider line is in the middle)
     CURSOR_RADIUS = 3  # corner radius of the cursor outline
 
-    def __init__(self, title: str, items: list[Item | Screen], columns=1, back=True, cursor_timeout=None):
+    def __init__(
+        self,
+        title: str,
+        items: list[Item | Screen],
+        columns=1,
+        back=True,
+        cursor_timeout=None,
+    ):
         self.title = title
         self.items = [Link(i) if isinstance(i, Screen) else i for i in items]
         for i in self.items:
@@ -261,7 +268,15 @@ class Confirm(Screen):
             x = W // 2 - 60 + k * 70
             if self.yes == val:
                 cv.rect(x, 36, 50, 14, 15, radius=3)
-            cv.text(x, 36, txt, 0 if self.yes == val else 15, align="center", width=50, height=14)
+            cv.text(
+                x,
+                36,
+                txt,
+                0 if self.yes == val else 15,
+                align="center",
+                width=50,
+                height=14,
+            )
 
 
 class Gui:
@@ -274,17 +289,26 @@ class Gui:
     leds: optional function gui -> (leda, ledb), called every tick.
           Default: the worst Status on the home screen (green / orange / red).
 
+    fps: maximum frames per second
+
+    idle_timeout: go back to home screen after X seconds. 0 = never.
+
+    invert_timeout: invert screen after X seconds (to prevent burn-in). 0 = disable inversion.
+
     The screen is rendered every tick; a frame or LED state is sent to the
     board only if it differs from the last one.
     """
 
-    def __init__(self, board, home, idle_timeout=120, fps=30, leds=None):
+    def __init__(self, board, home, idle_timeout=120, fps=30, leds=None, invert_timeout=0):
         self.board = board
         self.home = home
         self.stack = [home]
         self.idle_timeout = idle_timeout
         self.period = 1 / fps
         self.leds = leds if leds is not None else self.default_leds
+        self.invert_timeout = invert_timeout
+        self._last_inversion = time.monotonic()
+        self._is_inverted = False
         self.cv = Canvas()
         self._t_input = time.monotonic()
         self._last_fb = None
@@ -339,12 +363,18 @@ class Gui:
         ev = self.board.get_event_flags()
         self.handle(ev, self.read_ticks())
         now = time.monotonic()
-        if self.idle_timeout and now - self._t_input > self.idle_timeout:
+
+        if self.idle_timeout > 0 and now - self._t_input > self.idle_timeout:
             self.go_home()
             self._t_input = now
+
+        if self.invert_timeout > 0 and now - self._last_inversion > self.invert_timeout:
+            self._is_inverted = not self._is_inverted
+            self._last_inversion = now
+
         self.cv.clear()
         self.screen.draw(self.cv, self)
-        fb = self.cv.tobytes()
+        fb = self.cv.tobytes(self._is_inverted)
         if fb != self._last_fb:  # only send changed frames
             self.board.send_fb_image(fb)
             self._last_fb = fb
