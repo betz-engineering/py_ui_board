@@ -1,0 +1,307 @@
+name,type,field,value
+DEMO:hw:MGTAVCC,ai,DESC,MGTAVCC
+DEMO:hw:MGTAVCC,ai,SCAN,I/O Intr
+DEMO:hw:MGTAVCC,ai,PINI,YES
+DEMO:hw:MGTAVCC,ai,DTYP,Python
+DEMO:hw:MGTAVCC,ai,DISP,1
+DEMO:hw:MGTAVCC,ai,UDF,0
+DEMO:hw:MGTAVCC,ai,VAL,0.9
+DEMO:hw:MGTAVCC,ai,INP,@DEMO:hw:MGTAVCC
+DEMO:hw:MGTAVCC,ai,PREC,3
+DEMO:hw:MGTAVCC,ai,EGU,V
+DEMO:hw:MGTAVTT,ai,DESC,MGTAVTT
+DEMO:hw:MGTAVTT,ai,SCAN,I/O Intr
+DEMO:hw:MGTAVTT,ai,PINI,YES
+DEMO:hw:MGTAVTT,ai,DTYP,Python
+DEMO:hw:MGTAVTT,ai,DISP,1
+DEMO:hw:MGTAVTT,ai,UDF,0
+DEMO:hw:MGTAVTT,ai,VAL,1.2
+DEMO:hw:MGTAVTT,ai,INP,@DEMO:hw:MGTAVTT
+DEMO:hw:MGTAVTT,ai,PREC,3
+DEMO:hw:MGTAVTT,ai,EGU,V
+DEMO:hw:VCC1V8,ai,DESC,VCC1V8
+DEMO:hw:VCC1V8,ai,SCAN,I/O Intr
+DEMO:hw:VCC1V8,ai,PINI,YES
+DEMO:hw:VCC1V8,ai,DTYP,Python
+DEMO:hw:VCC1V8,ai,DISP,1
+DEMO:hw:VCC1V8,ai,UDF,0
+DEMO:hw:VCC1V8,ai,VAL,1.8
+DEMO:hw:VCC1V8,ai,INP,@DEMO:hw:VCC1V8
+DEMO:hw:VCC1V8,ai,PREC,3
+DEMO:hw:VCC1V8,ai,EGU,V
+DEMO:hw:VCC3V3,ai,DESC,VCC3V3
+DEMO:hw:VCC3V3,ai,SCAN,I/O Intr
+DEMO:hw:VCC3V3,ai,PINI,YES
+DEMO:hw:VCC3V3,ai,DTYP,Python
+DEMO:hw:VCC3V3,ai,DISP,1
+DEMO:hw:VCC3V3,ai,UDF,0
+DEMO:hw:VCC3V3,ai,VAL,3.3
+DEMO:hw:VCC3V3,ai,INP,@DEMO:hw:VCC3V3
+DEMO:hw:VCC3V3,ai,PREC,3
+DEMO:hw:VCC3V3,ai,EGU,V
+DEMO:hw:VCCAUX,ai,DESC,VCCAUX
+DEMO:hw:VCCAUX,ai,SCAN,I/O Intr
+DEMO:hw:VCCAUX,ai,PINI,YES
+DEMO:hw:VCCAUX,ai,DTYP,Python
+DEMO:hw:VCCAUX,ai,DISP,1
+DEMO:hw:VCCAUX,ai,UDF,0
+DEMO:hw:VCCAUX,ai,VAL,1.8
+DEMO:hw:VCCAUX,ai,INP,@DEMO:hw:VCCAUX
+DEMO:hw:VCCAUX,ai,PREC,3
+DEMO:hw:VCCAUX,ai,EGU,V
+DEMO:hw:VCCBRAM,ai,DESC,VCCBRAM
+DEMO:hw:VCCBRAM,ai,SCAN,I/O Intr
+DEMO:hw:VCCBRAM,ai,PINI,YES
+DEMO:hw:VCCBRAM,ai,DTYP,Python
+DEMO:hw:VCCBRAM,ai,DISP,1
+DEMO:hw:VCCBRAM,ai,UDF,0
+DEMO:hw:VCCBRAM,ai,VAL,0.85
+DEMO:hw:VCCBRAM,ai,INP,@DEMO:hw:VCCBRAM
+DEMO:hw:VCCBRAM,ai,PREC,3
+DEMO:hw:VCCBRAM,ai,EGU,V
+DEMO:hw:VCCINT,ai,DESC,VCCINT
+DEMO:hw:VCCINT,ai,SCAN,I/O Intr
+DEMO:hw:VCCINT,ai,PINI,YES
+DEMO:hw:VCCINT,ai,DTYP,Python
+DEMO:hw:VCCINT,ai,DISP,1
+DEMO:hw:VCCINT,ai,UDF,0
+DEMO:hw:VCCINT,ai,VAL,0.85
+DEMO:hw:VCCINT,ai,INP,@DEMO:hw:VCCINT
+DEMO:hw:VCCINT,ai,PREC,3
+DEMO:hw:VCCINT,ai,EGU,V
+DEMO:llrf:amp:RBV,ai,DESC,Amplitude
+DEMO:llrf:amp:RBV,ai,SCAN,I/O Intr
+DEMO:llrf:amp:RBV,ai,PINI,YES
+DEMO:llrf:amp:RBV,ai,DTYP,Python
+DEMO:llrf:amp:RBV,ai,DISP,1
+DEMO:llrf:amp:RBV,ai,UDF,0
+DEMO:llrf:amp:RBV,ai,VAL,1.5
+DEMO:llrf:amp:RBV,ai,INP,@DEMO:llrf:amp:RBV
+DEMO:llrf:amp:RBV,ai,PREC,3
+DEMO:llrf:amp:RBV,ai,EGU,MV
+DEMO:llrf:phs:RBV,ai,DESC,Phase
+DEMO:llrf:phs:RBV,ai,SCAN,I/O Intr
+DEMO:llrf:phs:RBV,ai,PINI,YES
+DEMO:llrf:phs:RBV,ai,DTYP,Python
+DEMO:llrf:phs:RBV,ai,DISP,1
+DEMO:llrf:phs:RBV,ai,UDF,0
+DEMO:llrf:phs:RBV,ai,VAL,0
+DEMO:llrf:phs:RBV,ai,INP,@DEMO:llrf:phs:RBV
+DEMO:llrf:phs:RBV,ai,PREC,1
+DEMO:llrf:phs:RBV,ai,EGU,deg
+DEMO:llrf:phs:RBV,ai,HOPR,180
+DEMO:llrf:phs:RBV,ai,LOPR,-180
+DEMO:llrf:amp,ao,DESC,Amplitude SP
+DEMO:llrf:amp,ao,DTYP,Python
+DEMO:llrf:amp,ao,UDF,0
+DEMO:llrf:amp,ao,VAL,1.5
+DEMO:llrf:amp,ao,OUT,@DEMO:llrf:amp
+DEMO:llrf:amp,ao,PREC,3
+DEMO:llrf:amp,ao,EGU,MV
+DEMO:llrf:amp,ao,DRVH,5
+DEMO:llrf:amp,ao,HOPR,5
+DEMO:llrf:phs,ao,DESC,Phase SP
+DEMO:llrf:phs,ao,DTYP,Python
+DEMO:llrf:phs,ao,UDF,0
+DEMO:llrf:phs,ao,VAL,0
+DEMO:llrf:phs,ao,OUT,@DEMO:llrf:phs
+DEMO:llrf:phs,ao,PREC,1
+DEMO:llrf:phs,ao,EGU,deg
+DEMO:llrf:phs,ao,DRVH,180
+DEMO:llrf:phs,ao,DRVL,-180
+DEMO:llrf:phs,ao,HOPR,180
+DEMO:llrf:phs,ao,LOPR,-180
+DEMO:llrf:rep_rate,ao,DESC,Rep. rate
+DEMO:llrf:rep_rate,ao,DTYP,Python
+DEMO:llrf:rep_rate,ao,UDF,0
+DEMO:llrf:rep_rate,ao,VAL,10
+DEMO:llrf:rep_rate,ao,OUT,@DEMO:llrf:rep_rate
+DEMO:llrf:rep_rate,ao,PREC,1
+DEMO:llrf:rep_rate,ao,EGU,Hz
+DEMO:llrf:rep_rate,ao,DRVH,100
+DEMO:llrf:rep_rate,ao,DRVL,0.1
+DEMO:llrf:rep_rate,ao,HOPR,100
+DEMO:llrf:rep_rate,ao,LOPR,0.1
+DEMO:trg:dly,ao,DESC,Trigger delay
+DEMO:trg:dly,ao,DTYP,Python
+DEMO:trg:dly,ao,UDF,0
+DEMO:trg:dly,ao,VAL,0
+DEMO:trg:dly,ao,OUT,@DEMO:trg:dly
+DEMO:trg:dly,ao,PREC,3
+DEMO:trg:dly,ao,EGU,us
+DEMO:trg:dly,ao,DRVH,1000
+DEMO:trg:dly,ao,HOPR,1000
+DEMO:clk:adc_ok,bi,DESC,ADC/DAC init
+DEMO:clk:adc_ok,bi,SCAN,I/O Intr
+DEMO:clk:adc_ok,bi,PINI,YES
+DEMO:clk:adc_ok,bi,DTYP,Python
+DEMO:clk:adc_ok,bi,DISP,1
+DEMO:clk:adc_ok,bi,UDF,0
+DEMO:clk:adc_ok,bi,INP,@DEMO:clk:adc_ok
+DEMO:clk:adc_ok,bi,VAL,1
+DEMO:clk:adc_ok,bi,ZNAM,FAIL
+DEMO:clk:adc_ok,bi,ONAM,OK
+DEMO:clk:mrf_ok,bi,DESC,MRF link
+DEMO:clk:mrf_ok,bi,SCAN,I/O Intr
+DEMO:clk:mrf_ok,bi,PINI,YES
+DEMO:clk:mrf_ok,bi,DTYP,Python
+DEMO:clk:mrf_ok,bi,DISP,1
+DEMO:clk:mrf_ok,bi,UDF,0
+DEMO:clk:mrf_ok,bi,INP,@DEMO:clk:mrf_ok
+DEMO:clk:mrf_ok,bi,VAL,1
+DEMO:clk:mrf_ok,bi,ZNAM,FAIL
+DEMO:clk:mrf_ok,bi,ONAM,OK
+DEMO:clk:mts_ok,bi,DESC,MTS sync
+DEMO:clk:mts_ok,bi,SCAN,I/O Intr
+DEMO:clk:mts_ok,bi,PINI,YES
+DEMO:clk:mts_ok,bi,DTYP,Python
+DEMO:clk:mts_ok,bi,DISP,1
+DEMO:clk:mts_ok,bi,UDF,0
+DEMO:clk:mts_ok,bi,INP,@DEMO:clk:mts_ok
+DEMO:clk:mts_ok,bi,VAL,1
+DEMO:clk:mts_ok,bi,ZNAM,FAIL
+DEMO:clk:mts_ok,bi,ONAM,OK
+DEMO:clk:pll_lock,bi,DESC,CLK104 PLLs locked
+DEMO:clk:pll_lock,bi,SCAN,I/O Intr
+DEMO:clk:pll_lock,bi,PINI,YES
+DEMO:clk:pll_lock,bi,DTYP,Python
+DEMO:clk:pll_lock,bi,DISP,1
+DEMO:clk:pll_lock,bi,UDF,0
+DEMO:clk:pll_lock,bi,INP,@DEMO:clk:pll_lock
+DEMO:clk:pll_lock,bi,VAL,1
+DEMO:clk:pll_lock,bi,ZNAM,FAIL
+DEMO:clk:pll_lock,bi,ONAM,OK
+DEMO:clk:ref_ok,bi,DESC,Ref. clock present
+DEMO:clk:ref_ok,bi,SCAN,I/O Intr
+DEMO:clk:ref_ok,bi,PINI,YES
+DEMO:clk:ref_ok,bi,DTYP,Python
+DEMO:clk:ref_ok,bi,DISP,1
+DEMO:clk:ref_ok,bi,UDF,0
+DEMO:clk:ref_ok,bi,INP,@DEMO:clk:ref_ok
+DEMO:clk:ref_ok,bi,VAL,1
+DEMO:clk:ref_ok,bi,ZNAM,FAIL
+DEMO:clk:ref_ok,bi,ONAM,OK
+DEMO:ilk:fast,bi,DESC,Fast permit
+DEMO:ilk:fast,bi,SCAN,I/O Intr
+DEMO:ilk:fast,bi,PINI,YES
+DEMO:ilk:fast,bi,DTYP,Python
+DEMO:ilk:fast,bi,DISP,1
+DEMO:ilk:fast,bi,UDF,0
+DEMO:ilk:fast,bi,INP,@DEMO:ilk:fast
+DEMO:ilk:fast,bi,VAL,1
+DEMO:ilk:fast,bi,ZNAM,TRIP
+DEMO:ilk:fast,bi,ONAM,OK
+DEMO:ilk:fast_latch,bi,DESC,Fast permit latched
+DEMO:ilk:fast_latch,bi,SCAN,I/O Intr
+DEMO:ilk:fast_latch,bi,PINI,YES
+DEMO:ilk:fast_latch,bi,DTYP,Python
+DEMO:ilk:fast_latch,bi,DISP,1
+DEMO:ilk:fast_latch,bi,UDF,0
+DEMO:ilk:fast_latch,bi,INP,@DEMO:ilk:fast_latch
+DEMO:ilk:fast_latch,bi,VAL,1
+DEMO:ilk:fast_latch,bi,ZNAM,TRIP
+DEMO:ilk:fast_latch,bi,ONAM,OK
+DEMO:ilk:slow,bi,DESC,Slow permit
+DEMO:ilk:slow,bi,SCAN,I/O Intr
+DEMO:ilk:slow,bi,PINI,YES
+DEMO:ilk:slow,bi,DTYP,Python
+DEMO:ilk:slow,bi,DISP,1
+DEMO:ilk:slow,bi,UDF,0
+DEMO:ilk:slow,bi,INP,@DEMO:ilk:slow
+DEMO:ilk:slow,bi,VAL,1
+DEMO:ilk:slow,bi,ZNAM,TRIP
+DEMO:ilk:slow,bi,ONAM,OK
+DEMO:ilk:test_toggle,bo,DESC,Test toggle
+DEMO:ilk:test_toggle,bo,DTYP,Python
+DEMO:ilk:test_toggle,bo,UDF,0
+DEMO:ilk:test_toggle,bo,VAL,0
+DEMO:ilk:test_toggle,bo,OUT,@DEMO:ilk:test_toggle
+DEMO:ilk:test_toggle,bo,ZNAM,OFF
+DEMO:ilk:test_toggle,bo,ONAM,ON
+DEMO:clk:glitches,longin,DESC,Ref. glitches
+DEMO:clk:glitches,longin,SCAN,I/O Intr
+DEMO:clk:glitches,longin,PINI,YES
+DEMO:clk:glitches,longin,DTYP,Python
+DEMO:clk:glitches,longin,DISP,1
+DEMO:clk:glitches,longin,UDF,0
+DEMO:clk:glitches,longin,VAL,0
+DEMO:clk:glitches,longin,INP,@DEMO:clk:glitches
+DEMO:clk:glitches,longin,MDEL,-1
+DEMO:hw:fan1,longin,DESC,Fan 1
+DEMO:hw:fan1,longin,SCAN,I/O Intr
+DEMO:hw:fan1,longin,PINI,YES
+DEMO:hw:fan1,longin,DTYP,Python
+DEMO:hw:fan1,longin,DISP,1
+DEMO:hw:fan1,longin,UDF,0
+DEMO:hw:fan1,longin,VAL,4200
+DEMO:hw:fan1,longin,INP,@DEMO:hw:fan1
+DEMO:hw:fan1,longin,EGU,rpm
+DEMO:hw:fan1,longin,MDEL,-1
+DEMO:hw:fan2,longin,DESC,Fan 2
+DEMO:hw:fan2,longin,SCAN,I/O Intr
+DEMO:hw:fan2,longin,PINI,YES
+DEMO:hw:fan2,longin,DTYP,Python
+DEMO:hw:fan2,longin,DISP,1
+DEMO:hw:fan2,longin,UDF,0
+DEMO:hw:fan2,longin,VAL,4200
+DEMO:hw:fan2,longin,INP,@DEMO:hw:fan2
+DEMO:hw:fan2,longin,EGU,rpm
+DEMO:hw:fan2,longin,MDEL,-1
+DEMO:hw:fan3,longin,DESC,Fan 3
+DEMO:hw:fan3,longin,SCAN,I/O Intr
+DEMO:hw:fan3,longin,PINI,YES
+DEMO:hw:fan3,longin,DTYP,Python
+DEMO:hw:fan3,longin,DISP,1
+DEMO:hw:fan3,longin,UDF,0
+DEMO:hw:fan3,longin,VAL,4200
+DEMO:hw:fan3,longin,INP,@DEMO:hw:fan3
+DEMO:hw:fan3,longin,EGU,rpm
+DEMO:hw:fan3,longin,MDEL,-1
+DEMO:ioc:heartbeat,longin,DESC,IOC heartbeat
+DEMO:ioc:heartbeat,longin,SCAN,I/O Intr
+DEMO:ioc:heartbeat,longin,PINI,YES
+DEMO:ioc:heartbeat,longin,DTYP,Python
+DEMO:ioc:heartbeat,longin,DISP,1
+DEMO:ioc:heartbeat,longin,UDF,0
+DEMO:ioc:heartbeat,longin,VAL,0
+DEMO:ioc:heartbeat,longin,INP,@DEMO:ioc:heartbeat
+DEMO:ioc:heartbeat,longin,MDEL,-1
+DEMO:llrf:pulse_w,longout,DESC,Pulse width
+DEMO:llrf:pulse_w,longout,DTYP,Python
+DEMO:llrf:pulse_w,longout,UDF,0
+DEMO:llrf:pulse_w,longout,VAL,100
+DEMO:llrf:pulse_w,longout,OUT,@DEMO:llrf:pulse_w
+DEMO:llrf:pulse_w,longout,EGU,us
+DEMO:llrf:pulse_w,longout,DRVH,1000
+DEMO:llrf:pulse_w,longout,DRVL,1
+DEMO:llrf:pulse_w,longout,HOPR,1000
+DEMO:llrf:pulse_w,longout,LOPR,1
+DEMO:trg:evt,longout,DESC,Event code
+DEMO:trg:evt,longout,DTYP,Python
+DEMO:trg:evt,longout,UDF,0
+DEMO:trg:evt,longout,VAL,40
+DEMO:trg:evt,longout,OUT,@DEMO:trg:evt
+DEMO:trg:evt,longout,DRVH,255
+DEMO:trg:evt,longout,HOPR,255
+DEMO:hw:psu,mbbi,DESC,MCRPS status
+DEMO:hw:psu,mbbi,SCAN,I/O Intr
+DEMO:hw:psu,mbbi,PINI,YES
+DEMO:hw:psu,mbbi,DTYP,Python
+DEMO:hw:psu,mbbi,DISP,1
+DEMO:hw:psu,mbbi,UDF,0
+DEMO:hw:psu,mbbi,VAL,1
+DEMO:hw:psu,mbbi,INP,@DEMO:hw:psu
+DEMO:hw:psu,mbbi,ONVL,0x1
+DEMO:hw:psu,mbbi,ZRST,FAULT
+DEMO:hw:psu,mbbi,ONST,OK
+DEMO:trg:src,mbbo,DESC,Trigger source
+DEMO:trg:src,mbbo,DTYP,Python
+DEMO:trg:src,mbbo,UDF,0
+DEMO:trg:src,mbbo,VAL,1
+DEMO:trg:src,mbbo,OUT,@DEMO:trg:src
+DEMO:trg:src,mbbo,ONVL,0x1
+DEMO:trg:src,mbbo,ZRST,Manual
+DEMO:trg:src,mbbo,ONST,MRF event
+X:TOD,stringin,VAL,10/29/2026 03:50:28
+X:RESET,sub,DESC,IOC Restart
+X:WF,waveform,NELM,32768

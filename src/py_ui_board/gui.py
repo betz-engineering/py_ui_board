@@ -33,9 +33,20 @@ class Screen:
     def on_enter(self, gui):
         pass
 
-    def draw_title(self, cv, text):
-        cv.rect(0, 0, W, self.TITLE_H - 1, 3)
-        cv.text(2, 0, text, 15, font=cv.bold, height=self.TITLE_H - 1)
+    def draw_title(self, cv, text, info="", right=W - 2):
+        """Title bar: `text` on the left, `info` right aligned at x = right.
+        info wins if both don't fit, but the title keeps up to a third of the bar."""
+        h = self.TITLE_H - 1
+        cv.rect(0, 0, W, h, 3)
+        x = right
+        if info:
+            x = max(min(cv.text_width(text, cv.bold) + 8, W // 3), right - cv.text_width(info))
+            cv.clip((x, 0, right - x, h))
+            cv.text(x, 0, info, 12, height=h)
+            cv.clip(None)
+        cv.clip((0, 0, x - 4, h))
+        cv.text(2, 0, text, 15, font=cv.bold, height=h)
+        cv.clip(None)
 
 
 class Menu(Screen):
@@ -58,9 +69,12 @@ class Menu(Screen):
     scrolled to. Editable values are underlined. A "Back" row is appended
     unless back=False.
 
+    The title bar shows the help text (desc) of the selected row on the right.
+
     With cursor_timeout (s) the cursor is hidden after that time without
     input and when the menu is entered; the first turn or push then only
-    shows it again. Typical home screen:
+    shows it again. While it is hidden (or the selected row has no help
+    text), the title bar shows the date and time (CLOCK_FMT). Typical home screen:
 
     Menu("RF Station", [
         Status("Clocks", clocks_ok, goto=clocks_menu),
@@ -72,6 +86,8 @@ class Menu(Screen):
     ROW_H = 13
     COL_GAP = 5  # px between columns (the divider line is in the middle)
     CURSOR_RADIUS = 3  # corner radius of the cursor outline
+    PAGE_DOT = 8  # px per page dot in the title bar (dot + spacing)
+    CLOCK_FMT = "%Y-%m-%d %H:%M:%S"  # title bar clock (time.strftime)
 
     def __init__(
         self,
@@ -143,14 +159,25 @@ class Menu(Screen):
             return 0
         return self.slots[self.sel][0]
 
+    def title_info(self):
+        """Right part of the title bar: the help text (desc) of the selected
+        row. Menus with cursor_timeout (home screen) show the clock instead
+        while the cursor is hidden or the selected row has no help text."""
+        desc = self.items[self.sel].desc if self.sel >= 0 and self.cursor_visible() else ""
+        if not desc and self.cursor_timeout is not None:
+            return time.strftime(self.CLOCK_FMT)
+        return desc
+
     def draw_title(self, cv, text):
-        super().draw_title(cv, text)
-        if self.columns > 1 and self.pages > 1:
+        dots = self.columns > 1 and self.pages > 1
+        right = W - 3 - self.PAGE_DOT * self.pages - 4 if dots else W - 2
+        super().draw_title(cv, text, self.title_info(), right)
+        if dots:
             self.draw_page_dots(cv, W - 3)
 
     def draw_page_dots(self, cv, right):
         """page indicator dots, right aligned at x = right"""
-        d, gap = 5, 3  # dot diameter, spacing
+        d, gap = 5, self.PAGE_DOT - 5  # dot diameter, spacing
         x = right - self.pages * (d + gap) + gap
         cy = (self.TITLE_H - 1) // 2
         for p in range(self.pages):

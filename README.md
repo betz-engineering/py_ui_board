@@ -152,14 +152,18 @@ To see which records exist, dump all of them with their fields from the IOC REPL
 | `ColumnBreak()`                | multi-column menus: the following items start in the next column (or next page) |
 | `Back()`                       | added automatically as the last row of every `Menu`            |
 
-Every row takes `goto=screen` to open that screen when clicked.
+Every row takes `goto=screen` to open that screen when clicked, and `desc="..."`: a help
+text shown on the right of the title bar while the row is selected. Rows with a record
+use its DESC field by default (clipped to `pv.DESC_CHARS` = 28 characters); `desc=""`
+turns that off. On a menu with `cursor_timeout`, the title bar shows the date and time
+while the cursor is hidden or the selected row has no help text (format: `Menu.CLOCK_FMT`).
 
 When the read-back and the set-point are separate records (`<name>:RBV` and `<name>`),
 the rows that write take `output_pv`. The row shows `src`, and writes go to `output_pv`:
 
 ```python
-Edit(P + "amp:RBV", output_pv=P + "amp")    # edits start from the set-point
-Check(P + "loop:RBV", output_pv=P + "loop") # push writes the inverted read-back
+Edit(P + "amp:RBV", output_pv=P + "amp")  # edits start from the set-point
+Check(P + "loop:RBV", output_pv=P + "loop")  # push writes the inverted read-back
 Permit(P + "fast", "Fast", latched=P + "fast:LATCHED", output_pv=P + "fast:RESET")  # push writes 1
 ```
 

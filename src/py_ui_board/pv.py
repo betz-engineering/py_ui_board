@@ -39,6 +39,7 @@ _DB_KINDS = {
     **dict.fromkeys(["bi", "bo", "mbbi", "mbbo"], "enum"),
     **dict.fromkeys(["stringin", "stringout"], "string"),
 }
+DESC_CHARS = 28  # the DESC field is clipped to this length for Source.desc (title bar)
 
 
 _fake_records: dict = {}  # name: FakeRecord
@@ -61,6 +62,7 @@ class Source:
     """Base class. Subclasses override get() and optionally set()."""
 
     label = ""
+    desc = ""  # help text, shown in the title bar while the row is selected
     egu = ""
     prec: int | None = None
     lo: float | None = None
@@ -97,13 +99,18 @@ class Source:
 def _apply_fields(s: Source, fields, name: str):
     """Set the metadata of Source `s` from a {field: string} dict"""
     s.label = fields.get("DESC") or name
+    s.desc = (fields.get("DESC") or "")[:DESC_CHARS]
     s.egu = fields.get("EGU", "")
     p = fields.get("PREC")
     s.prec = int(p) if p is not None else None
-    lo = fields.get("DRVL", fields.get("LOPR"))
-    hi = fields.get("DRVH", fields.get("HOPR"))
-    s.lo = float(lo) if lo is not None else None
-    s.hi = float(hi) if hi is not None else None
+    # drive limits, else display limits. Like in EPICS, a missing one is 0
+    # (dumps leave out default values); they apply only if hi > lo
+    for flo, fhi in (("DRVL", "DRVH"), ("LOPR", "HOPR")):
+        if flo in fields or fhi in fields:
+            s.lo, s.hi = float(fields.get(flo, 0)), float(fields.get(fhi, 0))
+            break
+    else:
+        s.lo = s.hi = None
     if "ZNAM" in fields or "ONAM" in fields:
         s.enums = [fields.get("ZNAM", "0"), fields.get("ONAM", "1")]
     elif any(f + "ST" in fields for f in _ENUM_FIELDS):
@@ -272,7 +279,7 @@ def load_fake_records(path: str):
 
 def source(x, **overrides):
     """Turn a record / record name / function / Source into a Source.
-    Keyword arguments (label, egu, prec, lo, hi, enums) override the metadata."""
+    Keyword arguments (label, desc, egu, prec, lo, hi, enums) override the metadata."""
     if isinstance(x, Source):
         s = x
     elif isinstance(x, str):
@@ -287,6 +294,7 @@ def source(x, **overrides):
             s = FuncSource(
                 rec.get, rec.set if rec.writable else None, rec.label, rec.egu, rec.prec, rec.lo, rec.hi, rec.enums
             )
+            s.desc = rec.desc
         elif rec is not None:
             s = RecordSource(rec)
         else:

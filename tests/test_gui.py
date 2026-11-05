@@ -351,6 +351,48 @@ def test_antialiased_shape_cache():
     assert 0 < cv.surf.get_at((0, 0))[0] < 255  # corner is antialiased
 
 
+def test_title_info():
+    """title bar: clock while the cursor is hidden, else the selected row's desc"""
+    import re
+
+    from py_ui_board import Check, Permit, Text
+    from py_ui_board.pv import DESC_CHARS
+
+    long_desc = "Some very long EPICS description of this record"  # > DESC_CHARS
+    FakeRecord(1.0, name="TITLE:AMP", DESC=long_desc, EGU="MV")
+    FakeRecord(1.0, name="TITLE:SP", DESC="Set-point", writable=True)
+    v = Value("TITLE:AMP")
+    assert v.label == long_desc and v.desc == long_desc[:DESC_CHARS]  # DESC: full label, clipped desc
+    assert Value("TITLE:AMP", desc="help").desc == "help"
+    assert Value("TITLE:AMP", desc="").desc == ""  # suppress the DESC
+    assert Value(FakeRecord(1, "plain")).desc == ""
+    assert Edit(FakeRecord(1, "RBV"), output_pv="TITLE:SP").desc == "Set-point"  # from the output
+    assert Text("IP", lambda: "x", desc="IP address").desc == "IP address"
+    assert Check(FakeRecord(1), "c", desc="d").desc == "d"
+    assert Permit(FakeRecord(1), "p", desc="d").desc == "d"
+    assert Action("Go", print, desc="d").desc == "d"
+
+    clock = re.compile(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d")
+    items = [v] + [Value(FakeRecord(i, f"v{i}"), desc=f"help {i}") for i in range(8)]
+    items.insert(2, Value(FakeRecord(0, "no help")))
+    home = Menu("Home", items, columns=2, back=False, cursor_timeout=0.2)
+    b = FakeBoard()
+    g = Gui(b, home)
+    run(g, b, 0)
+    assert clock.fullmatch(home.title_info())  # cursor hidden: clock
+    assert home.pages == 2
+    wake(g, b)
+    assert home.title_info() == long_desc[:DESC_CHARS]
+    run(g, b, EV.ROT_CW)
+    assert home.title_info() == "help 0"
+    run(g, b, EV.ROT_CW)
+    assert clock.fullmatch(home.title_info())  # row without help text: clock
+    time.sleep(0.25)
+    assert clock.fullmatch(home.title_info())  # back to the clock
+    sub = Menu("Sub", [Value(FakeRecord(0, "no help"))])
+    assert sub.title_info() == ""  # no cursor_timeout: no clock
+
+
 def test_output_pv():
     """read-back in src, set-point written to output_pv"""
     from py_ui_board import Check, Permit
@@ -418,28 +460,31 @@ def test_named_fake_record():
 
 
 def test_load_fake_records():
-    """FakeRecords from a real IOC dump (epics_db.dump_csv())"""
+    """FakeRecords from a real IOC dump (epics_db.dump_csv()): the one of examples/demo.py"""
     from pathlib import Path
 
     from py_ui_board import load_fake_records, source
 
-    P = "ALS_LLRF_LBL208:"
-    mine = FakeRecord(99, name=P + "ioc:CPU_CNT")  # hand-made one wins
+    P = "DEMO:"
+    mine = FakeRecord(99, name=P + "ioc:heartbeat")  # hand-made one wins
     path = Path(__file__).parent.parent / "examples" / "ioc_dump.csv"
     recs = load_fake_records(path)
-    assert len(recs) == 258  # 259 records in the dump, CPU_CNT skipped
-    assert source(P + "ioc:CPU_CNT").get() == 99 and P + "ioc:CPU_CNT" not in recs
-    hb = source(P + "ioc:HEARTBEAT")
-    assert (hb.get(), hb.label, hb.writable) == (45.0, "1 Hz counter since startup", False)
-    fan = source(P + "pmbus:chassis_fan_speed_1:RBV")
-    assert (fan.text(), fan.egu, fan.writable) == ("5364", "RPM", False)
-    assert source(P + "pmbus:chassis_fan_speed_1").writable is True  # ao
-    acc = source(P + "ioc:ACCESS")
-    assert (acc.text(), acc.enums, acc.writable) == ("Running", ["Running", "Maintenance", "Test", "OFFLINE"], True)
-    assert isinstance(source(P + "ioc:TOD").get(), str)
-    assert source(P + "rf_control:amp_loop_enable").get() == 0  # longout -> int
-    assert source(P + "ioc:SYSRESET").get() == 0.0  # sub: no VAL in the dump
-    assert source(P + "ADC0:IWF").text() == "---"  # waveform: no value
+    assert len(recs) == 33  # 34 records in the dump, heartbeat skipped
+    assert source(P + "ioc:heartbeat").get() == 99 and P + "ioc:heartbeat" not in recs
+    amp = source(P + "llrf:amp")
+    assert (amp.get(), amp.label, amp.egu, amp.prec, amp.writable) == (1.5, "Amplitude SP", "MV", 3, True)
+    assert (amp.lo, amp.hi) == (0, 5)  # DRVL=0 is a default, so not in the dump
+    rbv = source(P + "llrf:amp:RBV")
+    assert (rbv.text(), rbv.writable) == ("1.500", False)
+    assert source(P + "llrf:pulse_w").get() == 100  # longout -> int
+    src = source(P + "trg:src")
+    assert (src.text(), src.enums, src.writable) == ("MRF event", ["Manual", "MRF event"], True)
+    ok = source(P + "clk:ref_ok")
+    assert (ok.text(), ok.enums, ok.writable) == ("OK", ["FAIL", "OK"], False)
+    assert source(P + "ilk:test_toggle").writable is True  # bo
+    assert source("X:TOD").get() == "10/29/2026 03:50:28"  # stringin
+    assert source("X:RESET").get() == 0.0  # sub: no VAL in a dump
+    assert source("X:WF").text() == "---"  # waveform: no value
     assert load_fake_records(path) == {}  # all exist already
     assert mine.get() == 99
 

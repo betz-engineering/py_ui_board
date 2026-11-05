@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """GUI demo on the simulator with fake records (placeholder screens).
 
-Run with: python -m py_ui_board.demo [--legacy]  or  py-ui-board-demo
+The records are FakeRecords created from ioc_dump.csv (a dump of a real
+softioc IOC, see py_ui_board.epics_db.dump_csv()). The menus refer to them by
+PV name, so the same build() would run against the real IOC.
+
+Run with: python examples/demo.py [--legacy] [--litex]
 """
 
 import argparse
@@ -11,12 +15,12 @@ import random
 import socket
 import threading
 import time
+from pathlib import Path
 
 from py_ui_board import (
     Action,
     Check,
     Edit,
-    FakeRecord,
     Gui,
     LogView,
     Menu,
@@ -25,47 +29,24 @@ from py_ui_board import (
     Status,
     Text,
     Value,
+    load_fake_records,
 )
 
 log = logging.getLogger("demo")
 
 # ------------------------------------------------------- fake process values
-amp_sp = FakeRecord(1.5, "Amplitude SP", "MV", prec=3, lo=0, hi=5, writable=True)
-phs_sp = FakeRecord(0.0, "Phase SP", "deg", prec=1, lo=-180, hi=180, writable=True)
-amp_rb = FakeRecord(1.5, "Amplitude", "MV", prec=3)
-phs_rb = FakeRecord(0.0, "Phase", "deg", prec=1, lo=-180, hi=180)
-pulse_w = FakeRecord(100, "Pulse width", "us", lo=1, hi=1000, writable=True)
-rep_rate = FakeRecord(10.0, "Rep. rate", "Hz", prec=1, lo=0.1, hi=100, writable=True)
-trg_src = FakeRecord(1, "Trigger source", enums=["Manual", "MRF event"], writable=True)
-trg_evt = FakeRecord(40, "Event code", lo=0, hi=255, writable=True)
-trg_dly = FakeRecord(0.0, "Trigger delay", "us", prec=3, lo=0, hi=1000, writable=True)
+P = "DEMO:"
+recs = load_fake_records(Path(__file__).with_name("ioc_dump.csv"))
 
-ref_ok = FakeRecord(1, "Ref. clock present")
-glitches = FakeRecord(0, "Ref. glitches")
-pll_lock = FakeRecord(1, "CLK104 PLLs locked")
-adc_ok = FakeRecord(1, "ADC/DAC init")
-mts_ok = FakeRecord(1, "MTS sync")
-mrf_ok = FakeRecord(1, "MRF link")
-
-ilk_slow = FakeRecord(1, "Slow permit")
-ilk_fast = FakeRecord(1, "Fast permit")
-ilk_fast_latch = FakeRecord(1, "Fast permit latched")  # e.g. a sticky bit in the FPGA
-
-volts = [
-    FakeRecord(v, n, "V", prec=3)
-    for n, v in [
-        ("VCCINT", 0.85),
-        ("VCCAUX", 1.8),
-        ("VCCBRAM", 0.85),
-        ("MGTAVCC", 0.9),
-        ("MGTAVTT", 1.2),
-        ("VCC1V8", 1.8),
-        ("VCC3V3", 3.3),
-    ]
-]
-fans = [FakeRecord(4200, f"Fan {i + 1}", "rpm") for i in range(3)]
-psu = FakeRecord(1, "MCRPS status", enums=["FAULT", "OK"])
-heartbeat = FakeRecord(0, "IOC heartbeat")
+# the records which simulate() animates
+amp_sp, amp_rb = recs[P + "llrf:amp"], recs[P + "llrf:amp:RBV"]
+ref_ok, pll_lock, mts_ok, mrf_ok = (recs[P + "clk:" + n] for n in ("ref_ok", "pll_lock", "mts_ok", "mrf_ok"))
+ilk_slow, ilk_fast, ilk_fast_latch = (recs[P + "ilk:" + n] for n in ("slow", "fast", "fast_latch"))
+VOLTS = [P + "hw:" + n for n in ("VCCINT", "VCCAUX", "VCCBRAM", "MGTAVCC", "MGTAVTT", "VCC1V8", "VCC3V3")]
+FANS = [P + f"hw:fan{i + 1}" for i in range(3)]
+volts = [recs[n] for n in VOLTS]
+fans = [recs[n] for n in FANS]
+heartbeat = recs[P + "ioc:heartbeat"]
 t_start = time.time()
 
 
@@ -128,17 +109,17 @@ def build():
     llrf = Menu(
         "LLRF",
         [
-            Edit(amp_sp),
-            Value(amp_rb),
-            Edit(phs_sp),
-            Value(phs_rb),
-            Menu("Pulse", [Edit(pulse_w), Edit(rep_rate)]),
+            Edit(P + "llrf:amp"),
+            Value(P + "llrf:amp:RBV"),
+            Edit(P + "llrf:phs"),
+            Value(P + "llrf:phs:RBV"),
+            Menu("Pulse", [Edit(P + "llrf:pulse_w"), Edit(P + "llrf:rep_rate")]),
             Menu(
                 "Trigger",
                 [
-                    Edit(trg_src),
-                    Edit(trg_evt),
-                    Edit(trg_dly),
+                    Edit(P + "trg:src"),
+                    Edit(P + "trg:evt"),
+                    Edit(P + "trg:dly"),
                     Action("Fire manual trigger", lambda: log.info("manual trigger")),
                 ],
             ),
@@ -148,22 +129,22 @@ def build():
     clocks = Menu(
         "Clocks & Timing",
         [
-            Status(ref_ok),
-            Value(glitches),
-            Status(pll_lock, sticky=True),
-            Status(adc_ok),
-            Status(mts_ok),
-            Status(mrf_ok),
+            Status(P + "clk:ref_ok"),
+            Value(P + "clk:glitches"),
+            Status(P + "clk:pll_lock", sticky=True),
+            Status(P + "clk:adc_ok"),
+            Status(P + "clk:mts_ok"),
+            Status(P + "clk:mrf_ok"),
         ],
         columns=2,
     )
     interlock = Menu(
         "Interlock",
         [
-            Permit(ilk_slow, "Slow permit", software_latch=True),  # push resets it
-            Permit(ilk_fast, "Fast permit", latched=ilk_fast_latch, reset=ilk_fast_reset),
+            Permit(P + "ilk:slow", "Slow permit", software_latch=True),  # push resets it
+            Permit(P + "ilk:fast", "Fast permit", latched=P + "ilk:fast_latch", reset=ilk_fast_reset),
             Permit(lambda: True, "MPS permit"),  # display only, no latch
-            Check(FakeRecord(0, "Test toggle", writable=True), toggle=True),
+            Check(P + "ilk:test_toggle", toggle=True),
             Action("Reset all", ilk_reset, confirm="Reset all latched interlock?"),
         ],
         columns=2,
@@ -174,7 +155,7 @@ def build():
             Separator("Network"),
             Text("IP", get_ip),
             Text("Host", socket.gethostname),
-            Value(heartbeat),
+            Value(P + "ioc:heartbeat"),
             Separator("Version"),
             Text("Git hash", lambda: "a1b2c3d"),
             Text("Uptime", uptime),
@@ -191,9 +172,9 @@ def build():
             Menu(
                 "Hardware",
                 [
-                    Menu("FPGA voltages", [Value(v) for v in volts], columns=2),
-                    Menu("Fans", [Value(f) for f in fans]),
-                    Status(psu, ok=lambda v: v == 1),
+                    Menu("FPGA voltages", [Value(v) for v in VOLTS], columns=2),
+                    Menu("Fans", [Value(f) for f in FANS]),
+                    Status(P + "hw:psu", ok=lambda v: v == 1),
                 ],
             ),
             system,
@@ -203,12 +184,19 @@ def build():
     home = Menu(
         "RF Station",
         [
-            Status(lambda: True, "IOC", goto=system),
-            Status(lambda: ref_ok.value and pll_lock.value and mts_ok.value, "Clocks", goto=clocks),
-            Status(lambda: ilk_slow.value and ilk_fast.value, "Interlock", goto=interlock),
-            Status(mrf_ok, "MRF link", goto=clocks),
-            Value(amp_rb, label="Amp", goto=llrf),
-            Value(phs_sp, label="Phase", goto=llrf),
+            Status(lambda: True, "IOC", desc="EPICS IOC subsystem", goto=system),
+            Status(
+                lambda: ref_ok.value and pll_lock.value and mts_ok.value,
+                "Clocks",
+                desc="Clock and Sync. subsystem",
+                goto=clocks,
+            ),
+            Status(
+                lambda: ilk_slow.value and ilk_fast.value, "Interlock", desc="Machine safety subsystem", goto=interlock
+            ),
+            Status(P + "clk:mrf_ok", "MRF link", desc="Timing link subsystem", goto=clocks),
+            Value(P + "llrf:amp:RBV", label="Amp", desc="RF amplitude readback", goto=llrf),
+            Value(P + "llrf:phs", label="Phase", desc="RF phase readback", goto=llrf),
             menu,
         ],
         columns=2,

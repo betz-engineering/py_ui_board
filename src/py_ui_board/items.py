@@ -14,9 +14,10 @@ class Item:
 
     goto = None  # Screen to jump to on a push (see Gui.goto)
 
-    def __init__(self, label="", goto=None):
+    def __init__(self, label="", goto=None, desc=""):
         self.label = label
         self.goto = goto
+        self.desc = desc or ""  # help text, shown in the title bar while selected
 
     @property
     def clickable(self):
@@ -78,10 +79,10 @@ class Value(Item):
     Value(lambda: get_ip(), label="IP")   # any function
     """
 
-    def __init__(self, src, label=None, egu=None, prec=None, fmt=None, goto=None, **kw):
-        self.src = source(src, label=label, egu=egu, prec=prec, **kw)
+    def __init__(self, src, label=None, egu=None, prec=None, fmt=None, goto=None, desc=None, **kw):
+        self.src = source(src, label=label, egu=egu, prec=prec, desc=desc, **kw)
         self.fmt = fmt  # optional: function value -> string
-        super().__init__(self.src.label, goto)
+        super().__init__(self.src.label, goto, self.src.desc)
         self.selectable = False
 
     def value_text(self, value=None, src=None):
@@ -105,8 +106,8 @@ class Value(Item):
 class Text(Value):
     """Free text, e.g. Text("IP", get_ip)"""
 
-    def __init__(self, label, func=lambda: "", goto=None):
-        super().__init__(func, label=label, goto=goto)
+    def __init__(self, label, func=lambda: "", goto=None, desc=None):
+        super().__init__(func, label=label, goto=goto, desc=desc)
 
 
 class Edit(Value):
@@ -139,6 +140,8 @@ class Edit(Value):
         else:
             meta = {k: kw[k] for k in ("egu", "prec", "enums") if k in kw}
             self.out = source(output_pv, lo=lo, hi=hi, **meta)
+            if kw.get("desc") is None and not self.desc:
+                self.desc = self.out.desc
         self.selectable = True
         if step is None:
             step = 10.0**-self.out.prec if self.out.prec else 1
@@ -228,9 +231,9 @@ class Status(Item):
             also clears the sticky latch.
     """
 
-    def __init__(self, src, label=None, ok=None, sticky=False, texts=("OK", "FAIL", "WARN"), goto=None):
-        self.src = source(src, label=label)
-        super().__init__(self.src.label, goto)
+    def __init__(self, src, label=None, ok=None, sticky=False, texts=("OK", "FAIL", "WARN"), goto=None, desc=None):
+        self.src = source(src, label=label, desc=desc)
+        super().__init__(self.src.label, goto, self.src.desc)
         self.ok_func = ok or bool
         self.sticky = sticky
         self.latched = False
@@ -294,9 +297,11 @@ class Permit(Item):
 
     SIZE = 8  # px, diameter of the circle / side of the square
 
-    def __init__(self, src, label, latched=None, reset=None, software_latch=False, goto=None, output_pv=None):
-        self.src = source(src, label=label)
-        super().__init__(self.src.label, goto)
+    def __init__(
+        self, src, label, latched=None, reset=None, software_latch=False, goto=None, output_pv=None, desc=None
+    ):
+        self.src = source(src, label=label, desc=desc)
+        super().__init__(self.src.label, goto, self.src.desc)
         self.software_latch = software_latch
         self.latched_src = source(latched) if latched is not None and not software_latch else None
         self.has_latch = software_latch or self.latched_src is not None
@@ -365,9 +370,9 @@ class Check(Item):
         Check("LLRF:LOOP:RBV", output_pv="LLRF:LOOP")
     """
 
-    def __init__(self, src, label=None, toggle=False, goto=None, output_pv=None):
-        self.src = source(src, label=label)
-        super().__init__(self.src.label, goto)
+    def __init__(self, src, label=None, toggle=False, goto=None, output_pv=None, desc=None):
+        self.src = source(src, label=label, desc=desc)
+        super().__init__(self.src.label, goto, self.src.desc)
         self.out = source(output_pv) if output_pv is not None else self.src
         self.toggle = toggle or output_pv is not None
         self.selectable = self.toggle and self.out.writable
@@ -390,8 +395,8 @@ class Check(Item):
 class Action(Item):
     """Button. confirm: question string (or True) to ask before running func."""
 
-    def __init__(self, label, func, confirm=None):
-        super().__init__(label)
+    def __init__(self, label, func, confirm=None, desc=""):
+        super().__init__(label, desc=desc)
         self.func = func
         self.confirm = confirm
 
@@ -413,8 +418,8 @@ class Action(Item):
 class Link(Item):
     """Row which opens another screen (Menu, LogView, ...)"""
 
-    def __init__(self, screen, label=None):
-        super().__init__(label or screen.title)
+    def __init__(self, screen, label=None, desc=""):
+        super().__init__(label or screen.title, desc=desc)
         self.screen = screen
 
     def activate(self, gui):
