@@ -7,16 +7,10 @@ import os
 
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 import pygame
-import pygame.freetype
 
 W, H = 256, 64
 
 FONT_DIR = os.path.join(os.path.dirname(__file__), "fonts")
-
-
-def font_path(name):
-    """path of a font bundled with the package"""
-    return os.path.join(FONT_DIR, name)
 
 
 # Font Awesome 7 Free Solid code points
@@ -52,13 +46,9 @@ def grey(c):
     return (v, v, v)
 
 
-def load_font(name, size, antialiased=True):
-    """Load a bundled (or absolute path) font. Use antialiased=False only for
-    pixel fonts drawn at their native size."""
-    f = pygame.freetype.Font(font_path(name) if not os.path.isabs(name) else name, size)
-    f.antialiased = antialiased
-    f.pad = False
-    return f
+def load_font(name, size):
+    """Load a bundled font."""
+    return pygame.font.Font(os.path.join(FONT_DIR, name), size)
 
 
 class Canvas:
@@ -67,16 +57,17 @@ class Canvas:
     def __init__(self):
         """A 256 x 64 drawing surface with a few convenience functions.
         Rounded corners, circles and lines are antialiased."""
-        pygame.freetype.init()
+        pygame.font.init()
         self.surf = pygame.Surface((W, H))
         self._shape_cache = {}
 
-        self.font = load_font("PixeloidSans.otf", 9, antialiased=False)  # default font
-        self.bold = load_font("PixeloidSans-Bold.otf", 9, antialiased=False)
-        self.mono = load_font("PixeloidMono.otf", 9, antialiased=False)
-        self.small = load_font("lemon.bdf", 10, antialiased=False)  # for log window
+        # pixel fonts, drawn at their native size without antialiasing
+        self.font = load_font("PixeloidSans.otf", 9)  # default font
+        self.bold = load_font("PixeloidSans-Bold.otf", 9)
+        self.mono = load_font("PixeloidMono.otf", 9)
+        self.small = load_font("lemon.bdf", 10)  # for log window
 
-        self.icons = load_font("FontAwesome7Free-Solid-900.otf", 9)
+        self.icons = load_font("FontAwesome7Free-Solid-900.otf", 9)  # antialiased
 
     # ---------------------------------------------------------------- basics
     def clear(self, c=0):
@@ -139,7 +130,7 @@ class Canvas:
 
     # ------------------------------------------------------------------ text
     def text_width(self, s, font=None):
-        return (font or self.font).get_rect(s).width if s else 0
+        return (font or self.font).size(s)[0] if s else 0
 
     def text(self, x, y, s, c=15, font=None, align="left", width=None, height=None):
         """Draw text. align: left / right / center within width (or relative to x
@@ -148,41 +139,34 @@ class Canvas:
         if not s:
             return 0
         f = font or self.font
-        r = f.get_rect(s)
+        w = f.size(s)[0]
         if height is not None:
-            cap = f.get_rect("H").y  # cap height: top of "H" above the baseline
-            y += (height - cap + 1) // 2 - (f.get_sized_ascender() - cap)
+            cap = f.metrics("H")[0][3]  # cap height: top of "H" above the baseline
+            y += (height - cap + 1) // 2 - (f.get_ascent() - cap)
         if align == "right":
-            x = (x + width if width is not None else x) - r.width
+            x = (x + width if width is not None else x) - w
         elif align == "center":
-            x = (x + width // 2 if width is not None else x) - r.width // 2
-        # place the text relative to the font ascender, so different strings line up
-        pos = (x, y + f.get_sized_ascender() - r.y)
-        if self.surf.get_clip() == self.surf.get_rect():
-            f.render_to(self.surf, pos, s, grey(c))
-        else:  # freetype's render_to ignores the clip rectangle, blit() honours it
-            img, _ = f.render(s, grey(c))
-            self.surf.blit(img, pos)
-        return r.width
+            x = (x + width // 2 if width is not None else x) - w // 2
+        self.surf.blit(f.render(s, False, grey(c)), (x, y))
+        return w
 
     def line_height(self, font=None):
-        return (font or self.font).get_sized_height()
+        return (font or self.font).get_height()
 
     def icon(self, x, y, name, c=15, align="left", width=None, height=13):
         """Draw an icon (key of ICONS or a code point) vertically centred in the
         box y .. y + height. Returns its width."""
-        ch = ICONS.get(name, name)
-        r = self.icons.get_rect(ch)
+        img = self.icons.render(ICONS.get(name, name), True, grey(c))
+        ink = img.get_bounding_rect()  # the icon without the line spacing
         if align == "right":
-            x = (x + width if width is not None else x) - r.width
+            x = (x + width if width is not None else x) - ink.w
         elif align == "center":
-            x = (x + width // 2 if width is not None else x) - r.width // 2
-        img, _ = self.icons.render(ch, grey(c))
-        self.surf.blit(img, (x, y + (height - r.height + 1) // 2))
-        return r.width
+            x = (x + width // 2 if width is not None else x) - ink.w // 2
+        self.surf.blit(img, (x, y + (height - ink.h + 1) // 2), ink)
+        return ink.w
 
     def icon_width(self, name):
-        return self.icons.get_rect(ICONS.get(name, name)).width
+        return self.icons.render(ICONS.get(name, name), True, (255, 255, 255)).get_bounding_rect().w
 
     # -------------------------------------------------------------- output
     def tobytes(self, inverted=False):
