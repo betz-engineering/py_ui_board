@@ -419,6 +419,7 @@ class Gui:
 
     async def async_run(self):
         """run this with: asyncio.run_coroutine_threadsafe(gui.async_run(), dispatcher.loop)"""
+        asyncio.current_task().set_name("fp_gui")
         while True:
             t0 = time.monotonic()
             self.tick()
