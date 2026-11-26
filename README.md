@@ -15,7 +15,7 @@ It can be useful for other projects too:
   * Integrated with the python `softioc` library. It's very easy to build a menu from existing epics PVs
   * For non-epics projects, it's also possible to use python lambda functions instead of PVs
   * Includes drivers for attaching to a ui_board_1u over USB through ui_to_usb or through litex (memory mapped interface or litex_server)
-  * Includes a SDA simulator to preview the custom GUIs
+  * Includes a simulator to preview the custom GUIs on a host PC, mocking all PVs if needed.
 
 Some example screenshots from the simulator.
 
@@ -97,7 +97,7 @@ Edit(P + "amp:RBV", output_pv=P + "amp")  # edits start from the set-point
 Check(P + "loop:RBV", output_pv=P + "loop")  # push writes the inverted read-back
 Permit(P + "fast", "Fast", latched=P + "fast:LATCHED", output_pv=P + "fast:RESET")  # push writes 1
 ```
-                            |
+
 
 ## Custom widgets
 
@@ -124,7 +124,7 @@ class Bar(Item):
 
 ## softioc mockups
 
-For a mockup without hardware, give `FakeRecord`s the real PV names.
+To simulate the GUI on a host-pc, use `FakeRecord` to create mockups of all the needed PVs. They will be treated as real PVs by this library. Their value can be updated from a background thread if needed. See `examples/demo.py`.
 
 ```python
 # mockup.py
