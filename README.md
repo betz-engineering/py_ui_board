@@ -145,14 +145,3 @@ dump_csv("ioc_dump.csv")
 ```
 
 Then load it into the simulator to create FakeRecords automatically with `load_fake_records("ioc_dump.csv")`.
-
-
-## Hardware driver interface
-
-`Gui` only needs an object with these methods (implemented by `py_ui_board.drivers.sim.UiBoard`):
-
-* `get_event_flags()` → `EV` flags (sticky bits, cleared on read). `ROT_CW` / `ROT_CCW` are ignored.
-* `get_encoder_ticks(delta=False)` → absolute encoder count (int16, wraps around). The GUI
-  computes the ticks per frame from it, so fast turns are not lost and drive the acceleration.
-* `send_fb_image(data)` → 256 * 64 bytes, 8 bit grey, row major (the 4 MSBs are shown)
-* `set_led(leda=None, ledb=None)` → colour bits 0..2 = R, G, B
