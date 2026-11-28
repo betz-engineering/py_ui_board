@@ -2,6 +2,12 @@
 """Demo the py_ui_board GUI demo in the SDL simulator or on real hardware.
 Fake PVs for this demo are defined in ioc_dump.csv.
 
+Supported hardware drivers:
+  * sim: Simulator based on pygame / SDL
+  * litex: ui_board_hard IP through LiteX server memory map
+  * usb: libusb for ui_to_usb rev 1
+  * ftdi: pyftdi for ui_to_usb rev 0
+
 By default runs on the ui_board_1u.
 Use the --legacy argument to run on the original ui_board.
 """
@@ -207,13 +213,14 @@ def build():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--legacy", action="store_true", help="If given, simulate the legacy ui_board")
+    ap.add_argument("--legacy", action="store_true", help="If given, use the legacy ui_board")
     ap.add_argument(
         "--driver",
-        choices=["sim", "litex", "usb"],
+        choices=["sim", "litex", "usb", "ftdi"],
         default="sim",
-        help="Which driver to use. Simulator (default), LiteX server or usb_to_ui.",
+        help="Which hardware-driver to use. Default: sim",
     )
+    ap.add_argument("--ftdi-url", default="ftdi://ftdi:232h/1", help="pyftdi URL of the FT232H (--driver ftdi)")
     args = ap.parse_args()
 
     board_type = BOARD_TYPE.UI_BOARD if args.legacy else BOARD_TYPE.UI_BOARD_1U
@@ -240,6 +247,12 @@ def main():
             exit(-1)
         print(devs)
         ui = UiBoard(devs[0], board_type=board_type)
+        Gui(ui, home, idle_timeout=60).run()
+
+    elif args.driver == "ftdi":
+        from py_ui_board.drivers.ui_board_ftdi import UiBoard
+
+        ui = UiBoard(args.ftdi_url, board_type=board_type)
         Gui(ui, home, idle_timeout=60).run()
 
     elif args.driver == "sim":
