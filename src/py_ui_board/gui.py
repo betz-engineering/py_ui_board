@@ -11,7 +11,7 @@ Navigation:
 import asyncio
 import time
 
-from .events import EV
+from .drivers.ui_board_base import EV, UiBoardBase
 from .gfx import Canvas, H, W
 from .items import Back, ColumnBreak, Item, Link, Status
 
@@ -326,7 +326,7 @@ class Gui:
     board only if it differs from the last one.
     """
 
-    def __init__(self, board, home, idle_timeout=120, fps=30, leds=None, invert_timeout=0):
+    def __init__(self, board: UiBoardBase, home, idle_timeout=120, fps=30, leds=None, invert_timeout=0):
         self.board = board
         self.home = home
         self.stack = [home]
@@ -340,7 +340,7 @@ class Gui:
         self._t_input = time.monotonic()
         self._last_fb = None
         self._last_leds = None
-        self._enc = None  # last absolute encoder count
+        self._enc_count = None  # last absolute encoder count for deltas
 
     @property
     def screen(self):
@@ -365,18 +365,7 @@ class Gui:
             self.pop()
         self.home.on_enter(self)
 
-    def read_ticks(self):
-        """Encoder ticks since the last call, from the absolute (int16) hardware
-        counter. Can be several ticks per frame when the encoder is turned fast."""
-        enc = self.board.get_encoder_ticks()
-        if self._enc is None:
-            self._enc = enc
-        n = ((enc - self._enc + 0x8000) & 0xFFFF) - 0x8000  # int16 wrap around
-        self._enc = enc
-        return n
-
-    def handle(self, ev, n=0):
-        ev &= ~(EV.ROT_CW | EV.ROT_CCW)  # ticks come from read_ticks()
+    def handle(self, ev: EV, n=0):
         if ev & ~(EV.ENC | EV.BACK) or n:
             self._t_input = time.monotonic()
         if ev & EV.BACK_L:
@@ -387,8 +376,15 @@ class Gui:
             self.pop()
 
     def tick(self):
-        ev = self.board.get_event_flags()
-        self.handle(ev, self.read_ticks())
+        enc_count, ev = self.board.read_inputs()
+
+        # Encoder ticks since the last frame
+        if self._enc_count is None:
+            self._enc_count = enc_count
+        enc_delta = enc_count - self._enc_count
+        self._enc_count = enc_count
+
+        self.handle(ev, enc_delta)
         now = time.monotonic()
 
         if self.idle_timeout > 0 and now - self._t_input > self.idle_timeout:

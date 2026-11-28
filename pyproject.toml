@@ -9,11 +9,11 @@ description = "Menu / widget GUI for the ui_board (256x64 greyscale OLED, LEDs, 
 readme = "README.md"
 license-files = ["src/py_ui_board/fonts/LICENSES.md", "src/py_ui_board/fonts/LICENSE-lemon-GPL-3.0.txt"]
 requires-python = ">=3.10"
-dependencies = ["pygame-ce>=2.4"]
+dependencies = ["pygame-ce>=2.4", "pyusb>=1.3"]
 
 [project.optional-dependencies]
 softioc = ["softioc"]
-dev = ["pytest", "ruff==0.17"]
+dev = ["pytest", "ruff==0.17", "pre-commit>=4.6"]
 
 [tool.setuptools.dynamic]
 version = { attr = "py_ui_board.__version__" }

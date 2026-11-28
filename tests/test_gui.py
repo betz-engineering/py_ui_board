@@ -13,25 +13,24 @@ from py_ui_board import (
     Value,
 )
 
+# encoder input for the FakeBoard queue: one tick clockwise / counter-clockwise
+CW, CCW = 1, -1
+
 
 class FakeBoard:
-    """ROT_CW / ROT_CCW in the queued events move the absolute encoder counter;
-    an int in the queue adds that many ticks in one frame."""
+    """One queue entry per frame: an EV is a button event,
+    a plain int moves the absolute encoder counter by that many ticks."""
 
     def __init__(self):
         self.ev, self.fb, self.leds = [], None, None
         self.enc = 0
 
-    def get_event_flags(self):
+    def read_inputs(self):
         ev = self.ev.pop(0) if self.ev else 0
         if not isinstance(ev, EV):  # plain int: number of ticks this frame
             self.enc += ev
-            return EV(0)
-        self.enc += (1 if ev & EV.ROT_CW else 0) - (1 if ev & EV.ROT_CCW else 0)
-        return ev & ~(EV.ROT_CW | EV.ROT_CCW)
-
-    def get_encoder_ticks(self, delta=False):
-        return ((self.enc + 0x8000) & 0xFFFF) - 0x8000
+            return self.enc, EV(0)
+        return self.enc, ev
 
     def send_fb_image(self, fb):
         self.fb = fb
@@ -56,7 +55,7 @@ def make():
 
 def wake(g, b):
     """first input on Home only shows the cursor"""
-    run(g, b, EV.ROT_CW, EV.ROT_CCW)
+    run(g, b, CW, CCW)
     assert g.home.cursor_visible()
 
 
@@ -69,22 +68,22 @@ def run(g, b, *evs):
 def test_navigation_and_edit():
     g, b, sp, fired, ok = make()
     wake(g, b)
-    run(g, b, EV.ROT_CW, EV.ENC_S)  # "Main" row on home
+    run(g, b, CW, EV.ENC_S)  # "Main" row on home
     assert g.screen.title == "Main" and g.screen.sel == 0  # read-only rows get focus too
     run(g, b, EV.ENC_S)  # push on read-only row does nothing
     assert g.screen.title == "Main"
-    run(g, b, EV.ROT_CW, EV.ENC_S, EV.ENC_S, EV.ROT_CW, EV.ROT_CW, EV.ROT_CW)
+    run(g, b, CW, EV.ENC_S, EV.ENC_S, CW, CW, CW)
     assert sp.value == 1.0  # not written yet
     run(g, b, EV.ENC_S)
     assert abs(sp.value - 1.3) < 1e-9
-    run(g, b, EV.ENC_S, EV.ROT_CW, EV.ENC_L)  # cancel edit with long push
+    run(g, b, EV.ENC_S, CW, EV.ENC_L)  # cancel edit with long push
     assert abs(sp.value - 1.3) < 1e-9 and g.screen.title == "Sub"
-    run(g, b, EV.ROT_CW, EV.ENC_S)  # Action with confirm
+    run(g, b, CW, EV.ENC_S)  # Action with confirm
     run(g, b, EV.ENC_S)  # default "No"
     assert fired == []
-    run(g, b, EV.ENC_S, EV.ROT_CW, EV.ENC_S)
+    run(g, b, EV.ENC_S, CW, EV.ENC_S)
     assert fired == [1] and g.screen.title == "Sub"
-    run(g, b, EV.ROT_CW, EV.ROT_CW, EV.ENC_S)  # "Back" row (last, cursor stops there)
+    run(g, b, CW, CW, EV.ENC_S)  # "Back" row (last, cursor stops there)
     assert g.screen.title == "Main"
     run(g, b, EV.ENC_S, EV.BACK_L)  # long push on back button -> home
     assert g.screen is g.home and not g.home.cursor_visible()
@@ -106,9 +105,9 @@ def test_home_goto():
 def test_clamp_and_leds():
     g, b, sp, fired, ok = make()
     wake(g, b)
-    run(g, b, EV.ROT_CW, EV.ENC_S, EV.ROT_CW, EV.ENC_S, EV.ENC_S)
+    run(g, b, CW, EV.ENC_S, CW, EV.ENC_S, EV.ENC_S)
     for _ in range(40):
-        run(g, b, EV.ROT_CW)
+        run(g, b, CW)
     run(g, b, EV.ENC_S)
     assert sp.value == 2
     assert b.leds == (2, 2)
@@ -123,15 +122,14 @@ def test_send_only_changes():
     b.send_fb_image = sent.append
     run(g, b, 0, 0, 0)
     assert len(sent) == 1  # unchanged frames are not sent again
-    run(g, b, EV.ROT_CW)  # cursor appears
+    run(g, b, CW)  # cursor appears
     assert len(sent) == 2
 
 
-def test_multi_tick_and_wrap():
+def test_multi_tick():
     g, b, sp, fired, ok = make()
-    b.enc = 0x7FFE  # counter close to the int16 limit
     wake(g, b)
-    run(g, b, EV.ROT_CW, EV.ENC_S)  # wraps from 32767 to -32768
+    run(g, b, CW, EV.ENC_S)
     assert g.screen.title == "Main" and g.screen.sel == 0
     run(g, b, 2)  # two ticks in one frame
     assert g.screen.sel == 2
@@ -383,9 +381,9 @@ def test_title_info():
     assert home.pages == 2
     wake(g, b)
     assert home.title_info() == long_desc[:DESC_CHARS]
-    run(g, b, EV.ROT_CW)
+    run(g, b, CW)
     assert home.title_info() == "help 0"
-    run(g, b, EV.ROT_CW)
+    run(g, b, CW)
     assert clock.fullmatch(home.title_info())  # row without help text: clock
     time.sleep(0.25)
     assert clock.fullmatch(home.title_info())  # back to the clock

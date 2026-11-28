@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
-"""GUI demo on the simulator with fake records (placeholder screens).
+"""Demo the py_ui_board GUI demo in the SDL simulator or on real hardware.
+Fake PVs for this demo are defined in ioc_dump.csv.
 
-The records are FakeRecords created from ioc_dump.csv (a dump of a real
-softioc IOC, see py_ui_board.epics_db.dump_csv()). The menus refer to them by
-PV name, so the same build() would run against the real IOC.
-
-Run with: python examples/demo.py [--legacy] [--litex]
+By default runs on the ui_board_1u.
+Use the --legacy argument to run on the original ui_board.
 """
 
 import argparse
@@ -18,6 +16,7 @@ import time
 from pathlib import Path
 
 from py_ui_board import (
+    BOARD_TYPE,
     Action,
     Check,
     Edit,
@@ -207,28 +206,46 @@ def build():
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__)
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--legacy", action="store_true", help="If given, simulate the legacy ui_board")
-    ap.add_argument("--litex", action="store_true", help="If given, don't sim. but connect to litex_server")
+    ap.add_argument(
+        "--driver",
+        choices=["sim", "litex", "usb"],
+        default="sim",
+        help="Which driver to use. Simulator (default), LiteX server or usb_to_ui.",
+    )
     args = ap.parse_args()
+
+    board_type = BOARD_TYPE.UI_BOARD if args.legacy else BOARD_TYPE.UI_BOARD_1U
 
     logging.basicConfig(level=logging.INFO)
     home = build()
     threading.Thread(target=simulate, daemon=True).start()
     log.info("demo started")
 
-    if args.litex:
+    if args.driver == "litex":
         from litex import RemoteClient
 
-        from py_ui_board.litex import UiBoard
+        from py_ui_board.drivers.ui_board_hard_litex_server import UiBoard
 
         with RemoteClient(csr_csv="csr.csv") as rc:
-            ui = UiBoard(rc, is_legacy=args.legacy)
+            ui = UiBoard(rc, board_type=board_type)
             Gui(ui, home, idle_timeout=60).run()
-    else:
-        from py_ui_board.sim import UiBoard
+    elif args.driver == "usb":
+        from py_ui_board.drivers.ui_to_usb import UiBoard, find_ui_board_devices
 
-        ui = UiBoard(is_legacy=args.legacy)
+        devs = find_ui_board_devices()
+        if len(devs) <= 0:
+            print("Couldn't find a ui_to_usb rev 1 on the USB :(")
+            exit(-1)
+        print(devs)
+        ui = UiBoard(devs[0], board_type=board_type)
+        Gui(ui, home, idle_timeout=60).run()
+
+    elif args.driver == "sim":
+        from py_ui_board.drivers.sim import UiBoard
+
+        ui = UiBoard(board_type=board_type)
         Gui(ui, home, idle_timeout=60).run()
 
 

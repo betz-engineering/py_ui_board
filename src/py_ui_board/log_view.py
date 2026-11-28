@@ -2,7 +2,7 @@ import collections
 import logging
 import time
 
-from .events import EV
+from .drivers.ui_board_base import EV
 from .gfx import H, W
 from .gui import Menu, Screen
 

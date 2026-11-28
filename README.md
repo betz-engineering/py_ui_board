@@ -139,7 +139,9 @@ Alternatively, if access to an already existing (and running) softioc is possibl
 Use the following snippet in the REPL of the running IOC:
 
 ```python
-from py_ui_board.epics_db import dump_csv; dump_csv("ioc_dump.csv")
+from py_ui_board.epics_db import dump_csv
+
+dump_csv("ioc_dump.csv")
 ```
 
 Then load it into the simulator to create FakeRecords automatically with `load_fake_records("ioc_dump.csv")`.
@@ -147,7 +149,7 @@ Then load it into the simulator to create FakeRecords automatically with `load_f
 
 ## Hardware driver interface
 
-`Gui` only needs an object with these methods (implemented by `py_ui_board.sim.UiBoard`):
+`Gui` only needs an object with these methods (implemented by `py_ui_board.drivers.sim.UiBoard`):
 
 * `get_event_flags()` → `EV` flags (sticky bits, cleared on read). `ROT_CW` / `ROT_CCW` are ignored.
 * `get_encoder_ticks(delta=False)` → absolute encoder count (int16, wraps around). The GUI

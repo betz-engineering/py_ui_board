@@ -9,14 +9,10 @@ import time
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 import pygame
 
-from .events import EV
+from .ui_board_base import BOARD_TYPE, EV, UiBoardBase
 
 OLED_W, OLED_H = 256, 64
 LONG_PUSH_S = 0.5
-
-
-def _int16(v):
-    return ((v + 0x8000) & 0xFFFF) - 0x8000
 
 
 class _Button:
@@ -58,19 +54,14 @@ KEYS_ENC = (pygame.K_DOWN,)
 KEYS_BACK = (pygame.K_UP, pygame.K_BACKSPACE)
 
 
-class UiBoard:
-    def __init__(self, is_legacy=False, scale=3):
+class UiBoard(UiBoardBase):
+    def __init__(self, board_type=BOARD_TYPE.UI_BOARD_1U, scale=3):
         """
         Simulation interface for ui-board
-        legacy=True: ui_board (1 red/green LED, no back button)
-        legacy=False: ui_board_1u (2 RGB LEDs, encoder button + back button)
+        BOARD_TYPE.UI_BOARD: legacy ui_board (1 red/green LED, no back button)
+        BOARD_TYPE.UI_BOARD_1U: ui_board_1u (2 RGB LEDs, encoder button + back button)
         """
-        self.legacy = is_legacy
         self.scale = scale
-
-        # We keep some state here to generate the encoder EV events
-        self.last_enc = 0
-        self.processed_ticks = 0
 
         pygame.display.init()  # not pygame.init(): the audio subsystem alone costs ~6 % CPU
         pygame.font.init()
@@ -80,9 +71,7 @@ class UiBoard:
         self._led_area = 64 * s
         w = OLED_W * s + 2 * self._margin + self._led_area
         h = OLED_H * s + 2 * self._margin
-        title = "ui_board (legacy)" if is_legacy else "ui_board_1u"
         self._win = pygame.display.set_mode((w, h))
-        pygame.display.set_caption(f"{title} simulator")
         self._font = pygame.font.Font(None, 6 * s)
         # OLED colour ramp for the 16 grey levels (slightly warm white)
         self._palette = [(int(g * 17), int(g * 17), int(g * 15.5)) for g in range(16)]
@@ -90,7 +79,7 @@ class UiBoard:
 
         self._btn_enc = _Button(EV.ENC, EV.ENC_P, EV.ENC_S, EV.ENC_L)
         self._btn_back = _Button(EV.BACK, EV.BACK_P, EV.BACK_S, EV.BACK_L)
-        self.reset()
+        self.reset(board_type)
 
     # ----------------------------------------------------------- internals
     def _pump(self):
@@ -108,12 +97,12 @@ class UiBoard:
                     self._ticks -= 1
                 elif e.key in KEYS_ENC:
                     self._flags |= self._btn_enc.down()
-                elif e.key in KEYS_BACK and not self.legacy:
+                elif e.key in KEYS_BACK and self.board_type != BOARD_TYPE.UI_BOARD:
                     self._flags |= self._btn_back.down()
             elif e.type == pygame.KEYUP:
                 if e.key in KEYS_ENC:
                     self._flags |= self._btn_enc.up()
-                elif e.key in KEYS_BACK and not self.legacy:
+                elif e.key in KEYS_BACK and self.board_type != BOARD_TYPE.UI_BOARD:
                     self._flags |= self._btn_back.up()
             elif e.type == pygame.MOUSEWHEEL:
                 self._ticks += e.y
@@ -123,7 +112,7 @@ class UiBoard:
         self._flags |= self._btn_enc.poll() | self._btn_back.poll()
 
     def _led_rgb(self, v):
-        if self.legacy:
+        if self.board_type == BOARD_TYPE.UI_BOARD:
             # 2 colours: red, green, both = orange
             return {0: (40, 40, 40), 1: (255, 0, 0), 2: (0, 220, 0), 3: (255, 150, 0)}[v & 3]
         if v & 7 == 0:
@@ -139,7 +128,7 @@ class UiBoard:
         win.blit(pygame.transform.scale(self._oled, (OLED_W * s, OLED_H * s)), (ox, m))
 
         # 2 LEDs on a horizontal line, left of the OLED
-        if self.legacy:
+        if self.board_type == BOARD_TYPE.UI_BOARD:
             leds = [("PWR", (0, 220, 0)), ("LED", self._led_rgb(self._ledb))]  # left one: green, always on
         else:
             leds = [("A", self._led_rgb(self._leda)), ("B", self._led_rgb(self._ledb))]
@@ -154,16 +143,20 @@ class UiBoard:
         pygame.display.flip()
 
     # ----------------------------------------------------------- public API
-    def reset(self):
-        """reset the chips, clear the screen"""
+    def reset(self, board_type: BOARD_TYPE | None = None):
+        """reset the simulated ui_board, clear the screen
+        board_type: Which version of the ui_board to simulate"""
+        if board_type is not None:
+            self.board_type = board_type
+        title = "ui_board (legacy)" if self.board_type == BOARD_TYPE.UI_BOARD else "ui_board_1u"
+        pygame.display.set_caption(f"{title} simulator")
+
         self._oled = pygame.Surface((OLED_W, OLED_H))
         self._oled.fill(self._palette[0])
         self._leda = 0
         self._ledb = 0
         self._flags = 0
         self._ticks = 0
-        self.last_enc = 0
-        self.processed_ticks = 0
         self._btn_enc.pressed = self._btn_back.pressed = False
         self._pump()
         self._draw()
@@ -187,30 +180,11 @@ class UiBoard:
         self._pump()
         self._draw()
 
-    def get_encoder_ticks(self, delta=False):
-        """returns encoder count as int16
-        if delta is true, returns number of encoder ticks (and direction) since last call
-        if delta is false, returns accumulated encoder ticks since bit-file load
+    def read_inputs(self):
+        """returns enc_count, event_flags
+        enc_count is the absolute encoder count since reset() (never wraps)
+        event_flags are button pushes, as defined in EV. Sticky bits are cleared on read.
         """
-        self._pump()
-        if delta:
-            d = _int16(self._ticks - self.last_enc)
-            self.last_enc = self._ticks
-            return d
-        return _int16(self._ticks)
-
-    def set_led(self, leda=None, ledb=None):
-        """set the RGB-LED color to the 3 LSBs. Value is from 0 - 7.
-        Legacy UI_BOARD only supports the 2 LSBs of ledb"""
-        if leda is not None:
-            self._leda = leda & 7
-        if ledb is not None:
-            self._ledb = ledb & (3 if self.legacy else 7)
-        self._pump()
-        self._draw()
-
-    def get_event_flags(self):
-        """returns the event-flags as defined in EV"""
         self._pump()
         f = self._flags
         self._flags = 0
@@ -218,12 +192,14 @@ class UiBoard:
             f |= EV.ENC
         if self._btn_back.pressed:
             f |= EV.BACK
-        # one encoder tick per call
-        diff = _int16(self._ticks - self.processed_ticks)
-        if diff > 0:
-            f |= EV.ROT_CW
-            self.processed_ticks += 1
-        elif diff < 0:
-            f |= EV.ROT_CCW
-            self.processed_ticks -= 1
-        return EV(f)
+        return self._ticks, EV(f)
+
+    def set_led(self, leda=None, ledb=None):
+        """set the RGB-LED color to the 3 LSBs. Value is from 0 - 7.
+        Legacy UI_BOARD only supports the 2 LSBs of ledb"""
+        if leda is not None:
+            self._leda = leda & 7
+        if ledb is not None:
+            self._ledb = ledb & (3 if self.board_type == BOARD_TYPE.UI_BOARD else 7)
+        self._pump()
+        self._draw()
