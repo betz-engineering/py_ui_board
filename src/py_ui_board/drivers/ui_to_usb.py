@@ -52,6 +52,7 @@ class CMD(IntEnum):
     VERSION = 0x11
     BTNS_ENC = 0x20
     IO_LEDS = 0x21
+    MCP_IO = 0x22
     # Aux GPIO commands
     GPIOB_INIT = 0x28
     GPIOB_READ = 0x29
@@ -171,6 +172,10 @@ class UiBoard(UiBoardBase):
         """
         arr = self.ctrl_transfer(REQ.D2H, CMD.I2C_RESULT, data_or_wLength=64)
         return I2C_RESULT(arr[0]), bytes(arr[1:])
+
+    def mcp_read(self) -> int:
+        """Read current 8 bit pin state of MCP23 IO extender"""
+        return self.ctrl_transfer(REQ.D2H, CMD.MCP_IO, 0, 0, 1)[0]
 
     def gpiob_read(self) -> int:
         """Read current pin state of PORTB"""
