@@ -30,8 +30,8 @@ For running on hardware it needs a [ui_to_usb](https://betz-engineering.ch/open_
 
 ```bash
 # First make a virtual environment.
-python -m venv py_ui_board
-source py_ui_board/bin/activate
+python -m venv py_ui_env
+source py_ui_env/bin/activate
 
 # Install py_ui_board and dependencies for development
 git clone https://github.com/betz-engineering/py_ui_board.git
