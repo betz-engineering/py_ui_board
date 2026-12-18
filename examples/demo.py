@@ -3,10 +3,10 @@
 Fake PVs for this demo are defined in ioc_dump.csv.
 
 Supported hardware drivers:
-  * sim: Simulator based on pygame / SDL
+  * sim: Simulator running on the host
   * litex: ui_board_hard IP through LiteX server memory map
-  * usb: libusb for ui_to_usb rev 1
-  * ftdi: pyftdi for ui_to_usb rev 0
+  * usb: libusb for ui_to_usb rev 1 (based on CH32V203)
+  * ftdi: pyftdi for ui_to_usb rev - (based on FT232H)
 
 By default runs on the ui_board_1u.
 Use the --legacy argument to run on the original ui_board.

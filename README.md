@@ -23,28 +23,63 @@ Some example screenshots from the simulator.
 
 ![Viewer for python log messages](examples/ui1.png)
 
-## Installation
+## Quick start guide
+This needs a linux PC (debian / ubuntu).
+For running on hardware it needs a [ui_to_usb](https://betz-engineering.ch/open_hardware/ui_to_usb/) adapter board connected to an ui_board or [ui_board_1u](https://betz-engineering.ch/open_hardware/ui_board_1u/).
+
 
 ```bash
-pip install -e ".[dev]"  # from a checkout, for development
+# First make a virtual environment.
+python -m venv py_ui_board
+source py_ui_board/bin/activate
+
+# Install py_ui_board and dependencies for development
+git clone https://github.com/betz-engineering/py_ui_board.git
+cd py_ui_board/
+pip install -e ".[dev,softioc]"
+# note that dev = development tools and softioc = epics integration are optional
 ```
 
-Dependencies: `pygame-ce`. `softioc` is optional (`pip install "py_ui_board[softioc]"`).
-
-## Try it
+### udev rule
+To access the ui_to_usb without sudo, a udev rule is needed. Copy and activate it:
 
 ```bash
-python examples/demo.py            # ui_board_1u (2x RGB LEDs & back button)
-python examples/demo.py --legacy   # ui_board    (1x RG LED)
+sudo cp examples/99-ui-to-usb.rules /etc/udev/rules.d/
+sudo udevadm control --reload-rules && sudo udevadm trigger
 ```
 
-Simulator keys:
+### Run the demo
+A demo GUI supporting multiple drivers is in `examples/demo.py`. This is a good starting point for your own developments.
 
-| Key        | Function                        |
-|------------|---------------------------------|
-| Left/Right | turn the encoder (also: mouse wheel) |
-| Down    | push the encoder. Selects items. Long push = cancel / go back 1 level |
-| Up  | back button (`ui_board_1u` only). Short push = go back. Long push = go home |
+```bash
+python demo.py -h
+usage: demo.py [-h] [--legacy] [--driver {sim,litex,usb,ftdi}] [--ftdi-url FTDI_URL]
+
+Demo the py_ui_board GUI demo in the SDL simulator or on real hardware.
+Fake PVs for this demo are defined in ioc_dump.csv.
+
+Supported hardware drivers:
+  * sim: Simulator running on the host
+  * litex: ui_board_hard IP through LiteX server memory map
+  * usb: libusb for ui_to_usb rev 1 (based on CH32V203)
+  * ftdi: pyftdi for ui_to_usb rev - (based on FT232H)
+
+By default runs on the ui_board_1u.
+Use the --legacy argument to run on the original ui_board.
+
+options:
+  -h, --help            show this help message and exit
+  --legacy              If given, use the legacy ui_board
+  --driver {sim,litex,usb,ftdi}
+                        Which hardware-driver to use. Default: sim
+  --ftdi-url FTDI_URL   pyftdi URL of the FT232H (--driver ftdi)
+
+
+# For example, ui_board on ui_to_usb rev: 1 ...
+python demo.py --driver usb --legacy
+```
+
+![demo.py running on ui_board over ui_to_usb](examples/ui_to_usb.jpg)
 
 
 ## Screens
