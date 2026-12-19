@@ -56,7 +56,9 @@ class Source(ABC):
         """current value, None if not available"""
 
     def set(self, value) -> None:
-        """write `value` (TypeError if not writable)"""
+        """write `value` (RuntimeError if not connected, TypeError if not writable)"""
+        if not self.connected:
+            raise RuntimeError(f"{self.label} is not connected")
         if not self.writable:
             raise TypeError(f"{self.label} is read only")
         self._put(value)

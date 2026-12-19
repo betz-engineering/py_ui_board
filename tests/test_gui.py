@@ -65,6 +65,35 @@ def run(g, b, *evs):
         g.tick()
 
 
+def test_failing_input(caplog):
+    """a failing Action or write is logged, the GUI keeps running"""
+    import logging
+
+    class Disconnected(FakeRecord):
+        connected = False
+
+    def boom():
+        raise ValueError("boom")
+
+    pv_off = Disconnected(1.0, "Off", writable=True)
+    home = Menu(
+        "Home",
+        [Action("Boom", boom, confirm=True), Action("Reset", lambda: pv_off.set(1)), Edit(pv_off)],
+        back=False,
+    )
+    b = FakeBoard()
+    g = Gui(b, home)
+    with caplog.at_level(logging.ERROR, logger="py_ui_board.gui"):
+        run(g, b, EV.ENC_S, CW, EV.ENC_S)  # Boom, confirm: yes
+        assert g.screen is home and "boom" in caplog.text
+        run(g, b, CW, EV.ENC_S)  # Reset
+        assert "Off is not connected" in caplog.text
+        run(g, b, CW, EV.ENC_S, CW, EV.ENC_S)  # edit and write: fails
+        assert not home.editing and pv_off.value == 1.0
+    run(g, b, CCW, CCW)  # still alive
+    assert home.sel == 0
+
+
 def test_navigation_and_edit():
     g, b, sp, fired, ok = make()
     wake(g, b)
@@ -502,7 +531,7 @@ def test_late_metadata():
 
 
 def test_load_fake_records():
-    """FakeRecords from a real IOC dump (epics_db.dump_csv()): the one of examples/demo.py"""
+    """FakeRecords from a real IOC dump (epics_db.dump_csv()): the one of the examples"""
     from pathlib import Path
 
     from py_ui_board import load_fake_records, pv, source
@@ -512,7 +541,7 @@ def test_load_fake_records():
     mine = FakeRecord(99, name=P + "ioc:heartbeat")  # hand-made one wins
     path = Path(__file__).parent.parent / "examples" / "ioc_dump.csv"
     recs = load_fake_records(path)
-    assert len(recs) == 33  # 34 records in the dump, heartbeat skipped
+    assert len(recs) == 35  # 36 records in the dump, heartbeat skipped
     assert source(P + "ioc:heartbeat").get() == 99 and P + "ioc:heartbeat" not in recs
     amp = source(P + "llrf:amp")
     assert (amp.get(), amp.label, amp.egu, amp.prec, amp.writable) == (1.5, "Amplitude SP", "MV", 3, True)

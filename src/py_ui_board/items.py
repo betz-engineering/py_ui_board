@@ -225,10 +225,10 @@ class Edit(Value):
         return mult
 
     def commit(self):
-        self.out.set(self.edit_value)
+        value, self.edit_value = self.edit_value, None  # edit done, also if the write fails
+        self.out.set(value)
         if self.on_write:
-            self.on_write(self.edit_value)
-        self.edit_value = None
+            self.on_write(value)
 
     def cancel(self):
         self.edit_value = None

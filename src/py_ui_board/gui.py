@@ -9,11 +9,14 @@ Navigation:
 """
 
 import asyncio
+import logging
 import time
 
 from .drivers.ui_board_base import EV, UiBoardBase
 from .gfx import Canvas, H, W
 from .items import Back, ColumnBreak, Item, Link, Status
+
+log = logging.getLogger(__name__)
 
 
 class Screen:
@@ -197,8 +200,8 @@ class Menu(Screen):
             if n:
                 item.adjust(n)
             if ev & EV.ENC_S:
+                self.editing = False  # also if the write fails
                 item.commit()
-                self.editing = False
             if ev & (EV.ENC_L | EV.BACK_S):
                 item.cancel()
                 self.editing = False
@@ -371,7 +374,13 @@ class Gui:
         if ev & EV.BACK_L:
             self.go_home()
             return
-        consumed = self.screen.handle(self, ev, n)
+        screen = self.screen
+        try:
+            consumed = screen.handle(self, ev, n)
+        except Exception:
+            # e.g. an Action, or a write to a disconnected PV: the GUI keeps running
+            log.exception("%s: input failed", getattr(screen, "title", type(screen).__name__))
+            return
         if ev & (EV.ENC_L | EV.BACK_S) and not consumed:
             self.pop()
 

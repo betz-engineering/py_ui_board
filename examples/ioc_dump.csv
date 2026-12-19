@@ -305,3 +305,11 @@ DEMO:trg:src,mbbo,ONST,MRF event
 X:TOD,stringin,VAL,10/29/2026 03:50:28
 X:RESET,sub,DESC,IOC Restart
 X:WF,waveform,NELM,32768
+DEMO:ilk:reset,bo,DESC,Reset all interlocks
+DEMO:ilk:reset,bo,VAL,0
+DEMO:ilk:reset,bo,ZNAM,Idle
+DEMO:ilk:reset,bo,ONAM,Reset
+DEMO:ilk:fast_reset,bo,DESC,Reset fast ilk. latch
+DEMO:ilk:fast_reset,bo,VAL,0
+DEMO:ilk:fast_reset,bo,ZNAM,Idle
+DEMO:ilk:fast_reset,bo,ONAM,Reset

@@ -97,8 +97,6 @@ class CaSource(Source):
         return self._value if self._connected else None
 
     def _put(self, value):
-        if not self._connected:
-            raise RuntimeError(f"can't write {self.name}: not connected")
         self._pv.put(value, wait=False)
 
     def _complete(self):
