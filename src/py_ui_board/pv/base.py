@@ -1,0 +1,96 @@
+"""The Source interface shared by all PV backends, and FuncSource (python
+functions), which works without any backend."""
+
+import math
+
+_ENUM_FIELDS = ["ZR", "ON", "TW", "TH", "FR", "FV", "SX", "SV", "EI", "NI", "TE", "EL", "TV", "TT", "FT", "FF"]
+_OUT_TYPES = {"ao", "bo", "longout", "int64out", "mbbo", "stringout", "long_stringout", "waveform_out"}
+# record types DbSource / load_fake_records support, and how their VAL is transported
+_DB_KINDS = {
+    **dict.fromkeys(["ai", "ao", "calc", "calcout", "sub"], "double"),
+    **dict.fromkeys(["longin", "longout"], "long"),
+    **dict.fromkeys(["bi", "bo", "mbbi", "mbbo"], "enum"),
+    **dict.fromkeys(["stringin", "stringout"], "string"),
+}
+DESC_CHARS = 28  # the DESC field is clipped to this length for Source.desc (title bar)
+
+
+class Source:
+    """Base class. Subclasses override get() and optionally set()."""
+
+    label = ""
+    desc = ""  # help text, shown in the title bar while the row is selected
+    egu = ""
+    prec: int | None = None
+    lo: float | None = None
+    hi: float | None = None
+    enums: list[str] | None = None  # list of strings for bi/bo/mbbi/mbbo
+    writable = False
+
+    def get(self):
+        raise NotImplementedError
+
+    def set(self, value) -> None:
+        raise TypeError(f"{self.label} is read only")
+
+    def text(self, value=None):
+        """Format a value (default: the current one) as string, without unit"""
+        if value is None:
+            value = self.get()
+        if value is None:
+            return "---"
+        if self.enums is not None and isinstance(value, (int, float)):
+            i = int(value)
+            return self.enums[i] if 0 <= i < len(self.enums) else str(i)
+        if isinstance(value, float):
+            if math.isnan(value):
+                return "NaN"
+            if self.prec is not None:
+                return f"{value:.{self.prec}f}"
+            return f"{value:g}"
+        if isinstance(value, bool):
+            return "ON" if value else "OFF"
+        return str(value)
+
+
+def _apply_fields(s: Source, fields, name: str):
+    """Set the metadata of Source `s` from a {field: string} dict"""
+    s.label = fields.get("DESC") or name
+    s.desc = (fields.get("DESC") or "")[:DESC_CHARS]
+    s.egu = fields.get("EGU", "")
+    p = fields.get("PREC")
+    s.prec = int(p) if p is not None else None
+    # drive limits, else display limits. Like in EPICS, a missing one is 0
+    # (dumps leave out default values); they apply only if hi > lo
+    for flo, fhi in (("DRVL", "DRVH"), ("LOPR", "HOPR")):
+        if flo in fields or fhi in fields:
+            s.lo, s.hi = float(fields.get(flo, 0)), float(fields.get(fhi, 0))
+            break
+    else:
+        s.lo = s.hi = None
+    if "ZNAM" in fields or "ONAM" in fields:
+        s.enums = [fields.get("ZNAM", "0"), fields.get("ONAM", "1")]
+    elif any(f + "ST" in fields for f in _ENUM_FIELDS):
+        names = [fields.get(f + "ST") for f in _ENUM_FIELDS]
+        while names and names[-1] is None:
+            names.pop()
+        s.enums = [n if n is not None else str(i) for i, n in enumerate(names)]
+
+
+class FuncSource(Source):
+    """Value from a python function (and optionally written by another one)"""
+
+    def __init__(self, getter, setter=None, label="", egu="", prec=None, lo=None, hi=None, enums=None):
+        self._get, self._set = getter, setter
+        self.label, self.egu, self.prec = label, egu, prec
+        self.lo, self.hi, self.enums = lo, hi, enums
+        self.writable = setter is not None
+
+    def get(self):
+        return self._get()
+
+    def set(self, value):
+        if self._set is None:
+            super().set(value)
+        else:
+            self._set(value)
