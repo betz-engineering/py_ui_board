@@ -35,12 +35,14 @@ from py_ui_board import (
     Text,
     Value,
     load_fake_records,
+    pv,
 )
 
 log = logging.getLogger("demo")
 
 # ------------------------------------------------------- fake process values
 P = "DEMO:"
+pv.use("mock")  # PV names are looked up among the FakeRecords
 recs = load_fake_records(Path(__file__).with_name("ioc_dump.csv"))
 
 # the records which simulate() animates

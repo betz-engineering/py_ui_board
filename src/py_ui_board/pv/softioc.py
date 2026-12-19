@@ -1,5 +1,6 @@
-"""softioc backend: python (builder) records and records of the IOC database,
-for a GUI running in the same process as the IOC."""
+"""softioc backend, pv.use("softioc"): for a GUI running in the same process
+as the IOC. Python (builder) records are wrapped by RecordSource, records
+which only exist in the IOC database (e.g. from devIocStats()) by DbSource."""
 
 import sys
 
@@ -10,14 +11,27 @@ _META_FIELDS = ["DESC", "EGU", "PREC", "DRVL", "DRVH", "LOPR", "HOPR", "ZNAM", "
 ]
 
 
-def _record_wrapper():
-    """softioc's RecordWrapper class, or None if softioc is not in use.
-    (softioc is optional, and must be imported by the application first)"""
-    mod = sys.modules.get("softioc.pythonSoftIoc")
-    return getattr(mod, "RecordWrapper", None)
+class SoftIocSource(Source):
+    """A record of the softioc running in this process (abstract: the
+    instances are RecordSources or DbSources)"""
+
+    @classmethod
+    def from_name(cls, name):
+        from softioc.pythonSoftIoc import RecordWrapper
+
+        for rec in RecordWrapper._RecordWrapper__Instances:
+            if str(rec) == name:
+                return RecordSource(rec)
+        return DbSource(name)  # KeyError if there is no such record
+
+    @classmethod
+    def from_object(cls, obj):
+        # no import: if the application didn't load softioc, obj can't be a record
+        mod = sys.modules.get("softioc.pythonSoftIoc")
+        return RecordSource(obj) if mod is not None and isinstance(obj, mod.RecordWrapper) else None
 
 
-class RecordSource(Source):
+class RecordSource(SoftIocSource):
     """Wraps a softioc record (RecordWrapper). Metadata is read from the
     builder fields, so create widgets before LoadDatabase()/iocInit()."""
 
@@ -44,7 +58,7 @@ class RecordSource(Source):
         self.rec.set(value)
 
 
-class DbSource(Source):
+class DbSource(SoftIocSource):
     """Any record of the IOC database by name, also ones without a python
     RecordWrapper (e.g. loaded from a .db file by softioc.devIocStats()).
     Metadata is available once the database is loaded, values after iocInit().

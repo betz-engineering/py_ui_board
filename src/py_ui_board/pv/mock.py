@@ -1,23 +1,40 @@
-"""Mock backend: FakeRecords stand in for real records, for demos, tests and
-mockups. load_fake_records() creates them from an IOC dump."""
+"""Mock backend, pv.use("mock"): MockSources (alias FakeRecord) stand in for
+real records, for demos, tests and mockups. load_fake_records() creates them
+from an IOC dump."""
 
 import csv
 
-from .base import _DB_KINDS, _OUT_TYPES, Source, _apply_fields
-
-_fake_records: dict = {}  # name: FakeRecord
+from .base import _DB_KINDS, _OUT_TYPES, FuncSource, Source, _apply_fields
 
 
-class FakeRecord(Source):
+class MockSource(Source):
     """Stand-in for a record, for demos, tests and mockups.
 
-    With a name it is found by find_record() / source(name) before any softioc
-    record. Metadata can also be given as EPICS fields, like for softioc's
-    builder (DESC, EGU, PREC, DRVL, DRVH, LOPR, HOPR, ZNAM, ONAM, ZRST, ...);
-    the lower case arguments override them:
+    With a name it is registered, and found by source(name) if the mock
+    backend is selected (pv.use("mock")). Without a name it can still be passed
+    to widgets directly, with any backend. Metadata can also be given as EPICS
+    fields, like for softioc's builder (DESC, EGU, PREC, DRVL, DRVH, LOPR, HOPR,
+    ZNAM, ONAM, ZRST, ...); the lower case arguments override them:
 
         FakeRecord(1.5, name="LLRF:AMP", DESC="Amplitude", EGU="MV", PREC=3, DRVL=0, DRVH=5, writable=True)
+
+    Change the value from a background thread to animate a mockup.
     """
+
+    registry: dict = {}  # name: MockSource, of all named ones
+
+    @classmethod
+    def from_name(cls, name):
+        """A view of the named MockSource: shared value, own metadata (so
+        overrides of one widget don't leak into others)"""
+        try:
+            rec = cls.registry[name]
+        except KeyError:
+            raise KeyError(f"no FakeRecord named {name!r}") from None
+        setter = rec.set if rec.writable else None
+        s = FuncSource(rec.get, setter, rec.label, rec.egu, rec.prec, rec.lo, rec.hi, rec.enums)
+        s.desc = rec.desc
+        return s
 
     def __init__(
         self,
@@ -36,7 +53,7 @@ class FakeRecord(Source):
         bad = [k for k in fields if not k.isupper()]
         if bad:
             raise TypeError(f"unexpected keyword arguments {bad} (EPICS fields are upper case)")
-        if name is not None and name in _fake_records:
+        if name is not None and name in self.registry:
             raise ValueError(f"duplicate FakeRecord {name!r}")
         self.value = value
         self.name = name
@@ -46,13 +63,16 @@ class FakeRecord(Source):
                 setattr(self, k, v)
         self.writable = writable
         if name is not None:
-            _fake_records[name] = self
+            self.registry[name] = self
 
     def get(self):
         return self.value
 
     def set(self, value):
         self.value = value
+
+
+FakeRecord = MockSource  # the original name, used by existing mockups
 
 
 def _parse_val(s, kind):
@@ -79,8 +99,8 @@ def load_fake_records(path: str):
             fields[row["field"]] = row["value"]
     new = {}
     for name, (rtype, fields) in recs.items():
-        if name in _fake_records:
+        if name in MockSource.registry:
             continue
         value = _parse_val(fields.pop("VAL", None), _DB_KINDS.get(rtype))
-        new[name] = FakeRecord(value, name=name, writable=rtype in _OUT_TYPES, **fields)
+        new[name] = MockSource(value, name=name, writable=rtype in _OUT_TYPES, **fields)
     return new

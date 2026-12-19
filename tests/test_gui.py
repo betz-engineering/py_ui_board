@@ -353,9 +353,10 @@ def test_title_info():
     """title bar: clock while the cursor is hidden, else the selected row's desc"""
     import re
 
-    from py_ui_board import Check, Permit, Text
+    from py_ui_board import Check, Permit, Text, pv
     from py_ui_board.pv import DESC_CHARS
 
+    pv.use("mock")
     long_desc = "Some very long EPICS description of this record"  # > DESC_CHARS
     FakeRecord(1.0, name="TITLE:AMP", DESC=long_desc, EGU="MV")
     FakeRecord(1.0, name="TITLE:SP", DESC="Set-point", writable=True)
@@ -432,13 +433,15 @@ def test_named_fake_record():
     """named FakeRecords are found by name, like real records (mockups)"""
     import pytest
 
-    from py_ui_board import source
-    from py_ui_board.pv import find_record
+    from py_ui_board import MockSource, pv, source
 
+    pv.use("mock")
     amp = FakeRecord(1.5, name="MOCK:AMP", DESC="Amplitude", EGU="MV", PREC=3, DRVL=0, DRVH=5, writable=True)
     FakeRecord(0, name="MOCK:LOOP", ZNAM="Open", ONAM="Closed")
     FakeRecord(2, name="MOCK:SRC", ZRST="A", TWST="C", egu="x")  # lower case overrides
-    assert find_record("MOCK:AMP") is amp
+    assert FakeRecord is MockSource and MockSource.registry["MOCK:AMP"] is amp
+    with pytest.raises(KeyError):
+        source("MOCK:NOPE")
     s = source("MOCK:AMP")
     assert (s.label, s.egu, s.prec, s.lo, s.hi, s.writable) == ("Amplitude", "MV", 3, 0, 5, True)
     assert source("MOCK:LOOP").text() == "Open"
@@ -461,8 +464,9 @@ def test_load_fake_records():
     """FakeRecords from a real IOC dump (epics_db.dump_csv()): the one of examples/demo.py"""
     from pathlib import Path
 
-    from py_ui_board import load_fake_records, source
+    from py_ui_board import load_fake_records, pv, source
 
+    pv.use("mock")
     P = "DEMO:"
     mine = FakeRecord(99, name=P + "ioc:heartbeat")  # hand-made one wins
     path = Path(__file__).parent.parent / "examples" / "ioc_dump.csv"
@@ -490,8 +494,9 @@ def test_load_fake_records():
 def test_softioc_record():
     from softioc import builder
 
-    from py_ui_board import source
+    from py_ui_board import pv, source
 
+    pv.use("softioc")
     builder.SetDeviceName("T")
     r = builder.aOut("AMP", EGU="MV", PREC=2, DRVL=0, DRVH=5, DESC="Amplitude")
     builder.mbbOut("SRC", "Manual", "MRF")
@@ -506,8 +511,9 @@ def test_softioc_db_record():
     import pytest
     from softioc import builder, softioc
 
-    from py_ui_board import DbSource, RecordSource, source
+    from py_ui_board import DbSource, RecordSource, pv, source
 
+    pv.use("softioc")
     softioc.devIocStats("T:IOC")
     s = source("T:IOC:MEM_FREE")
     assert isinstance(s, DbSource)
@@ -527,10 +533,49 @@ def test_softioc_db_record():
     assert isinstance(source("T:DBTEST"), RecordSource)
 
 
+def test_pv_backend_selection():
+    """strict: names need a selected backend, which can't change once in use"""
+    import pytest
+    from softioc import builder
+
+    from py_ui_board import pv, source
+
+    FakeRecord(1, name="SEL:A")
+    assert source(lambda: 3).get() == 3  # functions and Sources need no backend
+    assert source(FakeRecord(4)).get() == 4
+    with pytest.raises(RuntimeError, match="no PV backend"):
+        source("SEL:A")
+    builder.SetDeviceName("SEL")
+    rec = builder.aOut("REC")
+    with pytest.raises(RuntimeError, match="SoftIocSource"):
+        source(rec)  # a softioc record is not a function
+    with pytest.raises(ValueError):
+        pv.use("nope")
+    with pytest.raises(TypeError):
+        pv.use(int)
+
+    pv.use("softioc")
+    pv.use("mock")  # can still change: nothing resolved yet
+    assert pv.backend() is pv.MockSource
+    assert source("SEL:A").get() == 1
+    with pytest.raises(RuntimeError, match="SoftIocSource"):
+        source(rec)  # not with the mock backend either
+    pv.use("mock")  # same one: fine
+    with pytest.raises(RuntimeError, match="can't be changed"):
+        pv.use("softioc")
+
+    pv._reset()
+    pv.use("softioc")
+    with pytest.raises(KeyError):
+        source("SEL:A")  # named FakeRecords are ignored by the other backends
+    assert source(rec).writable  # RecordSource
+
+
 _IOC_SCRIPT = """
 import time
 from softioc import asyncio_dispatcher, builder, softioc
-from py_ui_board import source
+from py_ui_board import pv, source
+pv.use("softioc")
 softioc.devIocStats("T:IOC")
 builder.LoadDatabase()
 softioc.iocInit(asyncio_dispatcher.AsyncioDispatcher())

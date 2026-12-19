@@ -2,6 +2,7 @@
 functions), which works without any backend."""
 
 import math
+from abc import ABC, abstractmethod
 
 _ENUM_FIELDS = ["ZR", "ON", "TW", "TH", "FR", "FV", "SX", "SV", "EI", "NI", "TE", "EL", "TV", "TT", "FT", "FF"]
 _OUT_TYPES = {"ao", "bo", "longout", "int64out", "mbbo", "stringout", "long_stringout", "waveform_out"}
@@ -15,8 +16,13 @@ _DB_KINDS = {
 DESC_CHARS = 28  # the DESC field is clipped to this length for Source.desc (title bar)
 
 
-class Source:
-    """Base class. Subclasses override get() and optionally set()."""
+class Source(ABC):
+    """A value shown by a widget, with its metadata.
+
+    Subclasses implement get() and optionally set(). A PV backend (MockSource,
+    SoftIocSource, CaSource) also implements from_name(), and from_object() if
+    it has its own record objects; pv.use() selects which backend resolves
+    names for source()."""
 
     label = ""
     desc = ""  # help text, shown in the title bar while the row is selected
@@ -26,9 +32,22 @@ class Source:
     hi: float | None = None
     enums: list[str] | None = None  # list of strings for bi/bo/mbbi/mbbo
     writable = False
+    connected = True  # False: no value available (e.g. CA channel disconnected)
 
+    @classmethod
+    def from_name(cls, name: str) -> "Source":
+        """Source for the PV `name`. KeyError if there is no such PV."""
+        raise KeyError(f"{cls.__name__} can't look up PV names ({name!r})")
+
+    @classmethod
+    def from_object(cls, obj) -> "Source | None":
+        """Source for a backend specific object (e.g. a softioc record), or
+        None if `obj` is not one of them."""
+        return None
+
+    @abstractmethod
     def get(self):
-        raise NotImplementedError
+        """current value, None if not available"""
 
     def set(self, value) -> None:
         raise TypeError(f"{self.label} is read only")
