@@ -8,11 +8,14 @@ os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 
 @pytest.fixture(autouse=True)
 def _clean_pv():
-    """every test starts without a PV backend and without named FakeRecords"""
+    """every test starts without a PV backend, named FakeRecords or CA PVs"""
     from py_ui_board import pv
 
-    pv._reset()
-    pv.MockSource.registry.clear()
+    def reset():
+        pv._reset()
+        pv.MockSource.registry.clear()
+        pv.CaSource.registry.clear()
+
+    reset()
     yield
-    pv._reset()
-    pv.MockSource.registry.clear()
+    reset()

@@ -14,17 +14,21 @@ before building its menus:
     from py_ui_board import pv
     pv.use("mock")      # MockSource: named FakeRecords, for demos and mockups
     pv.use("softioc")   # SoftIocSource: records of the softioc in this process
+    pv.use("ca")        # CaSource: any IOC over Channel Access (pyepics)
 
-So the same menu code runs as a mockup or on the real IOC. Functions and
-Source objects (e.g. a FakeRecord without name) work with any backend.
+So the same menu code runs as a mockup, on the real IOC or as a remote CA
+client. Functions and Source objects (e.g. a FakeRecord without name) work
+with any backend.
 """
 
 from .base import DESC_CHARS, FuncSource, Source, SourceView
+from .ca import CaSource
 from .mock import FakeRecord, MockSource, load_fake_records
 from .softioc import DbSource, RecordSource, SoftIocSource
 
 __all__ = [
     "DESC_CHARS",
+    "CaSource",
     "DbSource",
     "FakeRecord",
     "FuncSource",
@@ -39,7 +43,7 @@ __all__ = [
     "use",
 ]
 
-BACKENDS = {"mock": MockSource, "softioc": SoftIocSource}
+BACKENDS = {"mock": MockSource, "softioc": SoftIocSource, "ca": CaSource}
 
 _backend: type[Source] | None = None  # selected by use()
 _in_use = False  # True once a name / object was resolved: use() can't switch any more

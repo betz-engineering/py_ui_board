@@ -11,6 +11,7 @@ from .gui import Confirm, Gui, Menu, Screen
 from .items import Action, Back, Check, ColumnBreak, Edit, Item, Link, Permit, Separator, Status, Text, Value
 from .log_view import LogDetail, LogHandler, LogView
 from .pv import (
+    CaSource,
     DbSource,
     FakeRecord,
     FuncSource,
@@ -45,6 +46,7 @@ __all__ = [
     "Status",
     "Text",
     "Value",
+    "CaSource",
     "DbSource",
     "FakeRecord",
     "FuncSource",
