@@ -4,7 +4,7 @@ from an IOC dump."""
 
 import csv
 
-from .base import _DB_KINDS, _OUT_TYPES, FuncSource, Source, _apply_fields
+from .base import _DB_KINDS, _OUT_TYPES, Source, _apply_fields
 
 
 class MockSource(Source):
@@ -18,23 +18,18 @@ class MockSource(Source):
 
         FakeRecord(1.5, name="LLRF:AMP", DESC="Amplitude", EGU="MV", PREC=3, DRVL=0, DRVH=5, writable=True)
 
-    Change the value from a background thread to animate a mockup.
+    Assign .value (e.g. from a background thread) to animate a mockup;
+    set() is for writes of the GUI, refused unless writable.
     """
 
     registry: dict = {}  # name: MockSource, of all named ones
 
     @classmethod
     def from_name(cls, name):
-        """A view of the named MockSource: shared value, own metadata (so
-        overrides of one widget don't leak into others)"""
         try:
-            rec = cls.registry[name]
+            return cls.registry[name]
         except KeyError:
             raise KeyError(f"no FakeRecord named {name!r}") from None
-        setter = rec.set if rec.writable else None
-        s = FuncSource(rec.get, setter, rec.label, rec.egu, rec.prec, rec.lo, rec.hi, rec.enums)
-        s.desc = rec.desc
-        return s
 
     def __init__(
         self,
@@ -68,7 +63,7 @@ class MockSource(Source):
     def get(self):
         return self.value
 
-    def set(self, value):
+    def _put(self, value):
         self.value = value
 
 

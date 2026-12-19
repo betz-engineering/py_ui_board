@@ -19,7 +19,7 @@ So the same menu code runs as a mockup or on the real IOC. Functions and
 Source objects (e.g. a FakeRecord without name) work with any backend.
 """
 
-from .base import DESC_CHARS, FuncSource, Source
+from .base import DESC_CHARS, FuncSource, Source, SourceView
 from .mock import FakeRecord, MockSource, load_fake_records
 from .softioc import DbSource, RecordSource, SoftIocSource
 
@@ -32,6 +32,7 @@ __all__ = [
     "RecordSource",
     "SoftIocSource",
     "Source",
+    "SourceView",
     "backend",
     "load_fake_records",
     "source",
@@ -87,7 +88,8 @@ def _from_object(x):
 def source(x, **overrides):
     """Turn a PV name / record object / function / Source into a Source.
     Keyword arguments (label, desc, egu, prec, lo, hi, enums, writable)
-    override the metadata (see Source.override)."""
+    override the metadata, in a SourceView: the Source itself, which other
+    widgets may show too, is not changed."""
     global _in_use
     if isinstance(x, Source):
         s = x
@@ -100,5 +102,5 @@ def source(x, **overrides):
         s = FuncSource(x)
     else:
         raise TypeError(f"don't know how to display {x!r}")
-    s.override(**overrides)
-    return s
+    overrides = {k: v for k, v in overrides.items() if v is not None}
+    return SourceView(s, **overrides) if overrides else s

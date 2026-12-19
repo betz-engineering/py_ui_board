@@ -467,13 +467,38 @@ def test_override_metadata():
     from py_ui_board import pv, source
 
     pv.use("mock")
-    FakeRecord(1.0, name="OV:A", DESC="Amplitude", EGU="MV", PREC=3)
+    rec = FakeRecord(1.0, name="OV:A", DESC="Amplitude", EGU="MV", PREC=3)
     s = source("OV:A", label="Amp", prec=1, desc="")
-    s._set_meta(label="Amplitude new", desc="new desc", egu="kV", prec=4)
+    assert source("OV:A") is rec  # no overrides: the Source itself
+    rec.label, rec.desc, rec.egu, rec.prec = "Amplitude new", "new desc", "kV", 4  # backend update
     assert (s.label, s.desc, s.egu, s.prec) == ("Amp", "", "kV", 1)
-    assert source("OV:A").label == "Amplitude"  # other users unaffected
+    assert (rec.label, s.get()) == ("Amplitude new", 1.0)  # Source not changed, value shared
+    assert s.text() == "1.0"  # formatted with the overridden prec
+    with pytest.raises(TypeError, match="read only"):
+        s.set(2)
+    w = source(rec, writable=True)  # writable override (e.g. a sub record)
+    w.set(2.0)
+    assert rec.get() == 2.0
     with pytest.raises(TypeError, match="lable"):
         source("OV:A", lable="typo")
+
+
+def test_late_metadata():
+    """items read label / desc / step / selectable from the Source when needed:
+    a CA channel delivers its metadata only after the menus are built"""
+    from py_ui_board import Check, Status
+
+    late, out = FakeRecord(1.0, "late"), FakeRecord(1.0)
+    v, e = Value(late), Edit(late, output_pv=out)
+    s, c = Status(late, label="mine"), Check(late, output_pv=out)
+    assert (v.label, v.desc, e.desc, e.step, c.selectable) == ("late", "", "", 1, False)
+    late.label, late.desc = "Amplitude", "RF amplitude"  # like a CA channel connecting
+    out.desc, out.prec, out.writable = "Set-point", 2, True
+    assert (v.label, v.desc, e.label, e.step, c.selectable) == ("Amplitude", "RF amplitude", "Amplitude", 0.01, True)
+    assert s.label == "mine"  # override kept
+    late.desc = ""
+    assert e.desc == "Set-point"  # from the output, if src has none
+    assert Edit(late, output_pv=out, step=5).step == 5
 
 
 def test_load_fake_records():

@@ -71,19 +71,40 @@ class ColumnBreak(Item):
         pass
 
 
-class Value(Item):
+class SourceItem(Item):
+    """Base class of a row which shows a Source (PV, function, ...).
+
+    label and desc are read from the Source each time, not copied: a CA
+    channel only delivers its metadata (DESC, ...) once it connects. The
+    keyword arguments (label, desc, egu, prec, ...) override the metadata
+    of the Source."""
+
+    def __init__(self, src, goto=None, **meta):
+        self.src = source(src, **meta)
+        self.goto = goto
+
+    @property
+    def label(self):
+        return self.src.label
+
+    @property
+    def desc(self):
+        return self.src.desc
+
+
+class Value(SourceItem):
     """Label on the left, formatted value + unit on the right. Read only.
 
-    Value("LLRF:AMP_RBV")                 # softioc record name
+    Value("LLRF:AMP_RBV")                 # PV name
     Value(rec, label="Amplitude")         # record object, label override
     Value(lambda: get_ip(), label="IP")   # any function
     """
 
+    selectable = False
+
     def __init__(self, src, label=None, egu=None, prec=None, fmt=None, goto=None, desc=None, **kw):
-        self.src = source(src, label=label, egu=egu, prec=prec, desc=desc, **kw)
+        super().__init__(src, goto, label=label, egu=egu, prec=prec, desc=desc, **kw)
         self.fmt = fmt  # optional: function value -> string
-        super().__init__(self.src.label, goto, self.src.desc)
-        self.selectable = False
 
     def value_text(self, value=None, src=None):
         """value (default: the current one of src) with unit. src: Source
@@ -133,6 +154,8 @@ class Edit(Value):
     ACCEL = ((25, 10), (50, 100))  # (ticks/s, step multiplier), ascending
     ACCEL_PAUSE = 0.25  # s without ticks after which the speed estimate restarts
 
+    selectable = True
+
     def __init__(self, src, label=None, step=None, lo=None, hi=None, on_write=None, output_pv=None, **kw):
         super().__init__(src, label=label, lo=lo, hi=hi, **kw)
         if output_pv is None:
@@ -140,16 +163,26 @@ class Edit(Value):
         else:
             meta = {k: kw[k] for k in ("egu", "prec", "enums") if k in kw}
             self.out = source(output_pv, lo=lo, hi=hi, **meta)
-            if kw.get("desc") is None and not self.desc:
-                self.desc = self.out.desc
-        self.selectable = True
-        if step is None:
-            step = 10.0**-self.out.prec if self.out.prec else 1
-        self.step = step
+        self._desc_given = kw.get("desc") is not None
+        self._step = step
         self.on_write = on_write
         self.edit_value = None
         self._t_last = 0.0
         self._speed = 0.0
+
+    @property
+    def desc(self):
+        """the desc of src, else the one of the output PV"""
+        if self._desc_given or self.src.desc:
+            return self.src.desc
+        return self.out.desc
+
+    @property
+    def step(self):
+        """the step given, else one digit of the output's precision"""
+        if self._step is not None:
+            return self._step
+        return 10.0**-self.out.prec if self.out.prec else 1
 
     def activate(self, gui):
         self.edit_value = self.out.get()
@@ -221,7 +254,7 @@ class Edit(Value):
         cv.clip(None)
 
 
-class Status(Item):
+class Status(SourceItem):
     """Label plus OK / FAIL indicator.
 
     ok:    function value -> True (good) / False (bad) / None (warning).
@@ -232,8 +265,7 @@ class Status(Item):
     """
 
     def __init__(self, src, label=None, ok=None, sticky=False, texts=("OK", "FAIL", "WARN"), goto=None, desc=None):
-        self.src = source(src, label=label, desc=desc)
-        super().__init__(self.src.label, goto, self.src.desc)
+        super().__init__(src, goto, label=label, desc=desc)
         self.ok_func = ok or bool
         self.sticky = sticky
         self.latched = False
@@ -275,7 +307,7 @@ class Status(Item):
         cv.clip(None)
 
 
-class Permit(Item):
+class Permit(SourceItem):
     """Interlock permit: label, circle = instantaneous permit, square = latched
     permit (filled = permit OK, outline = no permit / tripped).
 
@@ -300,8 +332,7 @@ class Permit(Item):
     def __init__(
         self, src, label, latched=None, reset=None, software_latch=False, goto=None, output_pv=None, desc=None
     ):
-        self.src = source(src, label=label, desc=desc)
-        super().__init__(self.src.label, goto, self.src.desc)
+        super().__init__(src, goto, label=label, desc=desc)
         self.software_latch = software_latch
         self.latched_src = source(latched) if latched is not None and not software_latch else None
         self.has_latch = software_latch or self.latched_src is not None
@@ -360,7 +391,7 @@ class Permit(Item):
         cv.clip(None)
 
 
-class Check(Item):
+class Check(SourceItem):
     """Checkbox. toggle=True lets the user flip it with a push.
 
     output_pv: the flipped state of src is written there instead of to src
@@ -371,11 +402,14 @@ class Check(Item):
     """
 
     def __init__(self, src, label=None, toggle=False, goto=None, output_pv=None, desc=None):
-        self.src = source(src, label=label, desc=desc)
-        super().__init__(self.src.label, goto, self.src.desc)
+        super().__init__(src, goto, label=label, desc=desc)
         self.out = source(output_pv) if output_pv is not None else self.src
         self.toggle = toggle or output_pv is not None
-        self.selectable = self.toggle and self.out.writable
+
+    @property
+    def selectable(self):
+        """a CA channel knows if it is writable only once connected"""
+        return self.toggle and self.out.writable
 
     def activate(self, gui):
         if self.toggle:

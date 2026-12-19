@@ -52,9 +52,7 @@ class RecordSource(SoftIocSource):
     def get(self):
         return self.rec.get()
 
-    def set(self, value):
-        if not self.writable:
-            super().set(value)
+    def _put(self, value):
         self.rec.set(value)
 
 
@@ -85,7 +83,5 @@ class DbSource(SoftIocSource):
             return None
         return self._db.get_value(self.name, self.kind)
 
-    def set(self, value):
-        if not self.writable:
-            super().set(value)
+    def _put(self, value):
         self._db.put_value(self.name, self.kind, value)

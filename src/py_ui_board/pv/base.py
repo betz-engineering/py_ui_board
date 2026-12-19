@@ -19,10 +19,14 @@ DESC_CHARS = 28  # the DESC field is clipped to this length for Source.desc (tit
 class Source(ABC):
     """A value shown by a widget, with its metadata.
 
-    Subclasses implement get() and optionally set(). A PV backend (MockSource,
-    SoftIocSource, CaSource) also implements from_name(), and from_object() if
-    it has its own record objects; pv.use() selects which backend resolves
-    names for source()."""
+    Subclasses implement get() and, if writable, _put(). A PV backend
+    (MockSource, SoftIocSource, CaSource) also implements from_name(), and
+    from_object() if it has its own record objects; pv.use() selects which
+    backend resolves names for source().
+
+    The metadata attributes are the ones of the backend; it may update them
+    any time (e.g. when a CA channel connects). Overrides of the user (e.g.
+    Value(pv, label="Amp")) live in a SourceView on top."""
 
     label = ""
     desc = ""  # help text, shown in the title bar while the row is selected
@@ -34,25 +38,7 @@ class Source(ABC):
     writable = False
     connected = True  # False: no value available (e.g. CA channel disconnected)
 
-    META = ("label", "desc", "egu", "prec", "lo", "hi", "enums", "writable")
-    _overridden: frozenset = frozenset()  # META names set by override()
-
-    def override(self, **meta):
-        """Set metadata given by the user (e.g. Value(pv, label="Amp")).
-        The backend won't change these later. None values are ignored."""
-        bad = set(meta) - set(self.META)
-        if bad:
-            raise TypeError(f"unknown metadata {sorted(bad)}, valid: {self.META}")
-        meta = {k: v for k, v in meta.items() if v is not None}
-        self.__dict__.update(meta)
-        self._overridden = self._overridden | meta.keys()
-
-    def _set_meta(self, **meta):
-        """Set metadata from the backend (e.g. when a CA channel connects),
-        except what the user overrode"""
-        for k, v in meta.items():
-            if k not in self._overridden:
-                setattr(self, k, v)
+    META = ("label", "desc", "egu", "prec", "lo", "hi", "enums", "writable")  # can be overridden
 
     @classmethod
     def from_name(cls, name: str) -> "Source":
@@ -70,7 +56,14 @@ class Source(ABC):
         """current value, None if not available"""
 
     def set(self, value) -> None:
-        raise TypeError(f"{self.label} is read only")
+        """write `value` (TypeError if not writable)"""
+        if not self.writable:
+            raise TypeError(f"{self.label} is read only")
+        self._put(value)
+
+    def _put(self, value) -> None:
+        """write `value`, implemented by backends which can"""
+        raise TypeError(f"{self.label} can't be written")
 
     def text(self, value=None):
         """Format a value (default: the current one) as string, without unit"""
@@ -128,8 +121,47 @@ class FuncSource(Source):
     def get(self):
         return self._get()
 
-    def set(self, value):
+    def _put(self, value):
         if self._set is None:
-            super().set(value)
-        else:
-            self._set(value)
+            super()._put(value)
+        self._set(value)
+
+
+class SourceView(Source):
+    """`base` with some metadata overridden, e.g. for Value(pv, label="Amp").
+    Value, writes and all other metadata are the ones of `base`, live. So
+    several widgets can show one Source with their own labels."""
+
+    def __init__(self, base: Source, **overrides):
+        bad = set(overrides) - set(self.META)
+        if bad:
+            raise TypeError(f"unknown metadata {sorted(bad)}, valid: {self.META}")
+        self.base = base
+        self.overrides = overrides
+
+    def get(self):
+        return self.base.get()
+
+    def _put(self, value):
+        self.base._put(value)
+
+    @property
+    def connected(self):
+        return self.base.connected
+
+    def __getattr__(self, name):
+        """other attributes of the base (e.g. DbSource.rtype)"""
+        if name == "base":
+            raise AttributeError(name)
+        return getattr(self.base, name)
+
+
+def _meta_property(name):
+    def get(self):
+        return self.overrides[name] if name in self.overrides else getattr(self.base, name)
+
+    return property(get, doc=f"{name}: overridden, else the one of the base")
+
+
+for _name in Source.META:
+    setattr(SourceView, _name, _meta_property(_name))
