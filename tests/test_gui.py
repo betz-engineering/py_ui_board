@@ -460,6 +460,22 @@ def test_named_fake_record():
         FakeRecord(0, lable="typo")
 
 
+def test_override_metadata():
+    """user overrides survive metadata updates of the backend (e.g. CA connect)"""
+    import pytest
+
+    from py_ui_board import pv, source
+
+    pv.use("mock")
+    FakeRecord(1.0, name="OV:A", DESC="Amplitude", EGU="MV", PREC=3)
+    s = source("OV:A", label="Amp", prec=1, desc="")
+    s._set_meta(label="Amplitude new", desc="new desc", egu="kV", prec=4)
+    assert (s.label, s.desc, s.egu, s.prec) == ("Amp", "", "kV", 1)
+    assert source("OV:A").label == "Amplitude"  # other users unaffected
+    with pytest.raises(TypeError, match="lable"):
+        source("OV:A", lable="typo")
+
+
 def test_load_fake_records():
     """FakeRecords from a real IOC dump (epics_db.dump_csv()): the one of examples/demo.py"""
     from pathlib import Path

@@ -86,7 +86,8 @@ def _from_object(x):
 
 def source(x, **overrides):
     """Turn a PV name / record object / function / Source into a Source.
-    Keyword arguments (label, desc, egu, prec, lo, hi, enums) override the metadata."""
+    Keyword arguments (label, desc, egu, prec, lo, hi, enums, writable)
+    override the metadata (see Source.override)."""
     global _in_use
     if isinstance(x, Source):
         s = x
@@ -99,7 +100,5 @@ def source(x, **overrides):
         s = FuncSource(x)
     else:
         raise TypeError(f"don't know how to display {x!r}")
-    for k, v in overrides.items():
-        if v is not None:
-            setattr(s, k, v)
+    s.override(**overrides)
     return s
