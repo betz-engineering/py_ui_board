@@ -124,10 +124,10 @@ runs the examples of this README).
 | [`Value(src)`](#value) | label + formatted value + unit, read only |
 | [`Text(label, func)`](#text) | free text (IP address, git hash, ...) |
 | [`Bar(src, lo=..., hi=..., fmt=...)`](#bar) | label + bar filled from `lo` to the value, the value in the bar |
-| [`Edit(src, step=..., output_pv=...)`](#edit) | editable number or enum |
+| [`Edit(src, step=..., use_rbv=False, rbv_pv=...)`](#edit) | editable number or enum |
 | [`Status(src, label, ok=..., sticky=...)`](#status) | OK / FAIL / WARN indicator |
 | [`Permit(src, label, latched=..., ...)`](#permit) | interlock permit, instantaneous and latched |
-| [`Check(src, toggle=False, output_pv=...)`](#check) | check box |
+| [`Check(src, toggle=False, use_rbv=False, rbv_pv=...)`](#check) | check box |
 | [`Action(label, func, confirm=...)`](#action) | button, optionally with a yes / no question |
 | [`Separator(label)`, `ColumnBreak()`](#separator-and-columnbreak) | headings and columns |
 | [`Menu`, `LogView`, ... as an item; `Back()`](#submenus-and-back) | rows which open another screen; one level up |
@@ -182,15 +182,16 @@ the value.
 * Numbers: the step is one digit of the precision (or `step=`), the value is clamped to the limits (DRVL / DRVH).
   Turning faster multiplies the step by 10 and 100 (see `Edit.ACCEL`).
 * Enums (bo / mbbo records or `enums=[...]`): turning cycles through the choices.
-* Read-back and set-point in separate PVs: the row shows `src`, editing starts from the value of `output_pv`
-  and writes there.
+* `src` is the PV which is written: the set-point. If its read-back is a separate PV, the row shows the read-back:
+  `use_rbv=True` for the common naming `<src>:RBV`, or `rbv_pv=` for any other PV. Editing starts from the
+  value of the set-point, with its limits and precision.
 
 <!-- screenshot: edit title="LLRF" inputs="push cw cw cw" -->
 <!-- screenshot: edit_enum title="LLRF" inputs="cw cw push cw" -->
 ```python
-Edit("LLRF:amp")                                         # number, step 0.001 (PREC = 3), 0 .. 5 MV
-Edit("LLRF:phs:RBV", output_pv="LLRF:phs", step=0.5)     # shows the read-back, writes the set-point
-Edit("LLRF:trg:src")                                     # enum
+Edit("LLRF:amp")                                 # number, step 0.001 (PREC = 3), 0 .. 5 MV
+Edit("LLRF:phs", use_rbv=True, step=0.5)         # shows LLRF:phs:RBV, writes LLRF:phs
+Edit("LLRF:trg:src")                             # enum
 ```
 Editing the amplitude (push, three steps clockwise), and the trigger source:
 
@@ -231,12 +232,13 @@ Here the fast interlock tripped: the permit is back (circle), the latch (square)
 ![Permit](docs/img/permit.png)
 
 ### Check
-A check box for on / off values. Display only by default; with `toggle=True` a push flips the PV. With
-`output_pv=` the box shows the read-back `src`, and a push writes the inverted read-back to the set-point.
+A check box for on / off values. Display only by default; with `toggle=True` a push flips the PV. With a
+separate read-back (`use_rbv=True` for `<src>:RBV`, or `rbv_pv=`), the box shows the read-back and a push writes
+its inverted state to the set-point `src`.
 
 <!-- screenshot: check title="Settings" -->
 ```python
-Check("LLRF:loop:RBV", output_pv="LLRF:loop")  # read-back + set-point
+Check("LLRF:loop", use_rbv=True)               # shows LLRF:loop:RBV, a push writes LLRF:loop
 Check("LLRF:ext_trg", toggle=True)             # push toggles the PV
 Check(lambda: True, "Network up")              # display only
 ```

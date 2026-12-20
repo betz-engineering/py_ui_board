@@ -477,7 +477,7 @@ def test_title_info():
     assert Value("TITLE:AMP", desc="help").desc == "help"
     assert Value("TITLE:AMP", desc="").desc == ""  # suppress the DESC
     assert Value(FakeRecord(1, "plain")).desc == ""
-    assert Edit(FakeRecord(1, "RBV"), output_pv="TITLE:SP").desc == "Set-point"  # from the output
+    assert Edit("TITLE:SP", rbv_pv=FakeRecord(1, "RBV")).desc == "Set-point"  # from the set-point
     assert Text("IP", lambda: "x", desc="IP address").desc == "IP address"
     assert Check(FakeRecord(1), "c", desc="d").desc == "d"
     assert Permit(FakeRecord(1), "p", desc="d").desc == "d"
@@ -504,41 +504,74 @@ def test_title_info():
     assert sub.title_info() == ""  # no cursor_timeout: no clock
 
 
-def test_output_pv():
-    """read-back in src, set-point written to output_pv"""
+def test_rbv_pv():
+    """src is written, the read-back rbv_pv is shown"""
     from py_ui_board import Check, Permit
 
     rbv = FakeRecord(1.23, "Amp RBV", "MV", prec=2)
     sp = FakeRecord(1.0, "Amp SP", "MV", prec=1, lo=0, hi=2, writable=True)
-    e = Edit(rbv, output_pv=sp)
-    assert e.label == "Amp RBV" and e.step == 0.1  # step from the output's PREC
+    e = Edit(sp, rbv_pv=rbv)
+    assert e.label == "Amp RBV" and e.step == 0.1  # label of the read-back, step from the set-point's PREC
     assert e.activate(None) and e.edit_value == 1.0  # starts from the set-point
     for _ in range(15):
-        e.adjust(1)  # clamped to the output's limits
+        e.adjust(1)  # clamped to the set-point's limits
     e.commit()
     assert (sp.value, rbv.value) == (2, 1.23)
-    assert not Edit(rbv, output_pv=FakeRecord(None, writable=True)).activate(None)  # no value yet: no edit
+    assert not Edit(FakeRecord(None, writable=True), rbv_pv=rbv).activate(None)  # no value yet: no edit
 
     mode_rbv = FakeRecord(0, "Mode")
     mode = FakeRecord(0, enums=["A", "B", "C"], writable=True)
-    e3 = Edit(mode_rbv, output_pv=mode)
+    e3 = Edit(mode, rbv_pv=mode_rbv)
     e3.activate(None)
-    e3.adjust(-1)  # enums of the output, wraps around
+    e3.adjust(-1)  # enums of the set-point, wraps around
     e3.commit()
     assert mode.value == 2
 
     loop_rbv, loop = FakeRecord(1, "Loop"), FakeRecord(1, writable=True)
-    c = Check(loop_rbv, output_pv=loop)  # implies toggle
+    c = Check(loop, rbv_pv=loop_rbv)  # implies toggle
     assert c.selectable
     c.activate(None)
     assert (loop.value, loop_rbv.value) == (0, 1)  # inverted read-back -> set-point
-    assert not Check(loop_rbv, output_pv=FakeRecord(0)).selectable  # read-only output
+    assert not Check(FakeRecord(0), rbv_pv=loop_rbv).selectable  # read-only set-point
 
     reset = FakeRecord(0, writable=True)
     p = Permit(FakeRecord(1), "Fast", latched=FakeRecord(0), output_pv=reset)
     assert p.selectable
     p.activate(None)
     assert reset.value == 1
+
+
+def test_use_rbv():
+    """use_rbv=True: src is the set-point PV, the row shows src + ":RBV" """
+    import pytest
+
+    from py_ui_board import Check, pv
+
+    pv.use("mock")
+    sp = FakeRecord(1.0, name="R:amp", DESC="Amp SP", EGU="MV", PREC=1, DRVL=0, DRVH=2, writable=True)
+    rbv = FakeRecord(1.23, name="R:amp:RBV", DESC="Amp", EGU="MV", PREC=2)
+    e = Edit("R:amp", use_rbv=True)
+    assert (e.label, e.value_text(), e.step) == ("Amp", "1.23 MV", 0.1)  # read-back shown, step of the set-point
+    assert e.activate(None) and e.edit_value == 1.0  # starts from the set-point
+    e.adjust(3)
+    e.commit()
+    assert (sp.value, rbv.value) == (1.3, 1.23)
+
+    loop = FakeRecord(1, name="R:loop", writable=True)
+    FakeRecord(1, name="R:loop:RBV", DESC="Loop")
+    c = Check("R:loop", use_rbv=True)
+    assert c.label == "Loop" and c.selectable  # implies toggle
+    c.activate(None)
+    assert loop.value == 0
+    plain = Edit("R:amp")  # use_rbv=False: shows and writes src
+    assert plain.src is plain.out is sp
+    FakeRecord(1.31, name="R:amp_mon", DESC="Amp monitor")
+    assert Edit("R:amp", use_rbv=True, rbv_pv="R:amp_mon").label == "Amp monitor"  # rbv_pv wins
+
+    with pytest.raises(TypeError, match="PV name"):
+        Check(lambda: 1, use_rbv=True)
+    with pytest.raises(KeyError):
+        Edit("R:phs", use_rbv=True)  # no R:phs:RBV
 
 
 def test_named_fake_record():
@@ -601,16 +634,16 @@ def test_late_metadata():
     from py_ui_board import Check, Status
 
     late, out = FakeRecord(1.0, "late"), FakeRecord(1.0)
-    v, e = Value(late), Edit(late, output_pv=out)
-    s, c = Status(late, label="mine"), Check(late, output_pv=out)
+    v, e = Value(late), Edit(out, rbv_pv=late)
+    s, c = Status(late, label="mine"), Check(out, rbv_pv=late)
     assert (v.label, v.desc, e.desc, e.step, c.selectable) == ("late", "", "", 1, False)
     late.label, late.desc = "Amplitude", "RF amplitude"  # like a CA channel connecting
     out.desc, out.prec, out.writable = "Set-point", 2, True
     assert (v.label, v.desc, e.label, e.step, c.selectable) == ("Amplitude", "RF amplitude", "Amplitude", 0.01, True)
     assert s.label == "mine"  # override kept
     late.desc = ""
-    assert e.desc == "Set-point"  # from the output, if src has none
-    assert Edit(late, output_pv=out, step=5).step == 5
+    assert e.desc == "Set-point"  # from the set-point, if the read-back has none
+    assert Edit(out, rbv_pv=late, step=5).step == 5
 
 
 def test_load_fake_records():

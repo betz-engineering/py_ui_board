@@ -92,6 +92,19 @@ class SourceItem(Item):
         return self.src.desc
 
 
+RBV_SUFFIX = ":RBV"  # read-back PV of a set-point PV: name + RBV_SUFFIX
+
+
+def _rbv(src, rbv_pv, use_rbv):
+    """The read-back shown by an Edit / Check which writes src: rbv_pv, or
+    for use_rbv=True the PV name src + RBV_SUFFIX. None: src itself."""
+    if rbv_pv is None and use_rbv:
+        if not isinstance(src, str):
+            raise TypeError(f"use_rbv=True needs a PV name, not {src!r} (or give rbv_pv)")
+        rbv_pv = src + RBV_SUFFIX
+    return rbv_pv
+
+
 class Value(SourceItem):
     """Label on the left, formatted value + unit on the right. Read only.
 
@@ -210,13 +223,14 @@ class Edit(Value):
     ticks per frame. Above each ACCEL threshold the step is multiplied by the
     given factor, e.g. ((15, 10), (50, 100)): > 15 ticks/s -> 10x, > 50 -> 100x.
 
-    Read-back and set-point in separate records:
+    src is the PV which is written. A read-back in a separate PV:
 
-        Edit("LLRF:AMP:RBV", output_pv="LLRF:AMP")
+        Edit("LLRF:AMP", use_rbv=True)              # shows LLRF:AMP:RBV, writes LLRF:AMP
+        Edit("LLRF:AMP", rbv_pv="LLRF:AMP_MON")     # other names
 
-    output_pv: editing starts from its value (the set-point) and the edited
-               value is written there; its metadata (limits, enums, precision)
-               is used while editing. The row shows src.
+    The row then shows the read-back (and its label). Editing starts from the
+    value of src and writes there; the metadata of src (limits, enums,
+    precision) is used while editing.
     """
 
     ACCEL = ((25, 10), (50, 100))  # (ticks/s, step multiplier), ascending
@@ -224,13 +238,15 @@ class Edit(Value):
 
     selectable = True
 
-    def __init__(self, src, label=None, step=None, lo=None, hi=None, on_write=None, output_pv=None, **kw):
-        super().__init__(src, label=label, lo=lo, hi=hi, **kw)
-        if output_pv is None:
+    def __init__(self, src, label=None, step=None, lo=None, hi=None, on_write=None, use_rbv=False, rbv_pv=None, **kw):
+        rbv_pv = _rbv(src, rbv_pv, use_rbv)
+        if rbv_pv is None:  # shows and writes src
+            super().__init__(src, label=label, lo=lo, hi=hi, **kw)
             self.out = self.src
-        else:
+        else:  # shows the read-back, writes src
+            super().__init__(rbv_pv, label=label, lo=lo, hi=hi, **kw)
             meta = {k: kw[k] for k in ("egu", "prec", "enums") if k in kw}
-            self.out = source(output_pv, lo=lo, hi=hi, **meta)
+            self.out = source(src, lo=lo, hi=hi, **meta)
         self._desc_given = kw.get("desc") is not None
         self._step = step
         self.on_write = on_write
@@ -462,17 +478,23 @@ class Permit(SourceItem):
 class Check(SourceItem):
     """Checkbox. toggle=True lets the user flip it with a push.
 
-    output_pv: the flipped state of src is written there instead of to src
-               (src: read-back of the current state, output_pv: its set-point).
-               Implies toggle=True.
+    src is the PV which is written. With a read-back in a separate PV, the box
+    shows the read-back and a push writes its flipped state to src. Implies
+    toggle=True.
 
-        Check("LLRF:LOOP:RBV", output_pv="LLRF:LOOP")
+        Check("LLRF:LOOP", use_rbv=True)            # shows LLRF:LOOP:RBV, writes LLRF:LOOP
+        Check("LLRF:LOOP", rbv_pv="LLRF:LOOP_MON")  # other names
     """
 
-    def __init__(self, src, label=None, toggle=False, goto=None, output_pv=None, desc=None):
-        super().__init__(src, goto, label=label, desc=desc)
-        self.out = source(output_pv) if output_pv is not None else self.src
-        self.toggle = toggle or output_pv is not None
+    def __init__(self, src, label=None, toggle=False, goto=None, desc=None, use_rbv=False, rbv_pv=None):
+        rbv_pv = _rbv(src, rbv_pv, use_rbv)
+        if rbv_pv is None:  # shows and writes src
+            super().__init__(src, goto, label=label, desc=desc)
+            self.out = self.src
+        else:  # shows the read-back, writes src
+            super().__init__(rbv_pv, goto, label=label, desc=desc)
+            self.out = source(src)
+        self.toggle = toggle or rbv_pv is not None
 
     @property
     def selectable(self):
