@@ -50,8 +50,8 @@ def mock_pvs():
     MockPV = FakeRecord
     MockPV(1.5, name=P + "amp", DESC="Amplitude", EGU="MV", PREC=3, DRVL=0, DRVH=5, writable=True)
     MockPV(1.498, name=P + "amp:RBV", DESC="Amplitude", EGU="MV", PREC=3, LOPR=0, HOPR=5)
-    MockPV(12.5, name=P + "phs", DESC="Phase", EGU="deg", PREC=1, DRVL=-180, DRVH=180, writable=True)
-    MockPV(12.43, name=P + "phs:RBV", DESC="Phase", EGU="deg", PREC=1)
+    MockPV(12.5, name=P + "phs", DESC="Phase", EGU="°", PREC=1, DRVL=-180, DRVH=180, writable=True)
+    MockPV(12.43, name=P + "phs:RBV", DESC="Phase", EGU="°", PREC=1)
     MockPV(1, name=P + "trg:src", DESC="Trigger source", ZRST="Manual", ONST="MRF event", writable=True)
     MockPV(1, name=P + "loop", DESC="Feedback loop", ZNAM="Open", ONAM="Closed", writable=True)
     MockPV(1, name=P + "loop:RBV", DESC="Feedback loop", ZNAM="Open", ONAM="Closed")

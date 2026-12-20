@@ -93,6 +93,7 @@ class SourceItem(Item):
 
 
 RBV_SUFFIX = ":RBV"  # read-back PV of a set-point PV: name + RBV_SUFFIX
+NO_SPACE_UNITS = {"°", "′", "″"}  # angles: "12.4°" (but "48.2 °C")
 
 
 def _rbv(src, rbv_pv, use_rbv):
@@ -126,7 +127,9 @@ class Value(SourceItem):
         if self.fmt:
             return self.fmt(src.get() if value is None else value)
         t = src.text(value)
-        return f"{t} {src.egu}" if src.egu else t
+        if not src.egu:
+            return t
+        return t + src.egu if src.egu in NO_SPACE_UNITS else f"{t} {src.egu}"
 
     def draw(self, cv, x, y, w, h, selected, editing):
         c = self.fg(selected)

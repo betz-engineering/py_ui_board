@@ -142,7 +142,7 @@ Typical use: read-backs, measurements, counters.
 ```python
 Value("LLRF:amp:RBV")                                  # label, unit and precision from the PV
 Value("LLRF:phs:RBV", label="Phase readback", prec=2)  # metadata overridden
-Value(lambda: 48.25, label="Board temp.", egu="C", prec=1)  # any function
+Value(lambda: 48.25, label="Board temp.", egu="°C", prec=1)  # any function
 Value("LLRF:ioc:MEM_FREE", fmt=fmt_bytes)              # fmt: own formatting of the value
 ```
 ![Value](docs/img/value.png)

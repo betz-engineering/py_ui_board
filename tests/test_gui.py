@@ -430,6 +430,12 @@ def test_fmt_bytes():
     assert {v: fmt_bytes(v) for v in cases} == cases
 
 
+def test_unit_spacing():
+    """a space between value and unit, except for angles"""
+    texts = [Value(FakeRecord(12.43, egu=u, prec=1)).value_text() for u in ("°", "°C", "MV", "")]
+    assert texts == ["12.4°", "12.4 °C", "12.4 MV", "12.4"]
+
+
 def test_bar():
     from py_ui_board import Bar, Canvas, fmt_bytes
 
