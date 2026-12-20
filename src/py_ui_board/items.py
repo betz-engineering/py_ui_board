@@ -131,6 +131,74 @@ class Text(Value):
         super().__init__(func, label=label, goto=goto, desc=desc)
 
 
+def fmt_bytes(value):
+    """A number of bytes as text with IEC binary unit (1 KiB = 1024 B),
+    e.g. 3.4 * 2**30 -> "3.4 GiB". For Value / Bar(..., fmt=fmt_bytes)."""
+    if value is None:
+        return "---"
+    v = float(value)
+    for unit in ("B", "KiB", "MiB", "GiB", "TiB", "PiB"):
+        if abs(v) < 999.5 or unit == "PiB":  # no 4 digits: 1000 .. 1023 MiB -> "1.0 GiB"
+            break
+        v /= 1024
+    return f"{v:.1f} {unit}" if abs(v) < 9.95 and unit != "B" else f"{v:.0f} {unit}"
+
+
+class Bar(Value):
+    """Label on the left, a bar on the right, filled from lo to the value,
+    with the value (and unit) in its centre. Read only.
+
+    Bar("X:TEMP")                                       # limits of the PV (LOPR / HOPR)
+    Bar("X:FAN", hi=6000)                               # static limit
+    Bar("IOC:MEM_USED", hi="IOC:MEM_MAX", fmt=fmt_bytes)  # dynamic limit: another PV
+
+    lo, hi: number (static), or PV name / function / Source (read every frame).
+            None: the limit of src; lo falls back to 0.
+    No value or no valid range (hi <= lo): the bar stays empty.
+    """
+
+    BAR_W = 0.5  # width of the bar, fraction of the row: bars in a column line up
+
+    def __init__(self, src, label=None, lo=None, hi=None, fmt=None, goto=None, desc=None, **kw):
+        super().__init__(src, label=label, fmt=fmt, goto=goto, desc=desc, **kw)
+        self._lo = lo if lo is None or isinstance(lo, (int, float)) else source(lo)
+        self._hi = hi if hi is None or isinstance(hi, (int, float)) else source(hi)
+
+    def limits(self):
+        """(lo, hi), None where unknown"""
+
+        def get(limit, default):
+            if limit is None:
+                return default
+            return limit if isinstance(limit, (int, float)) else limit.get()
+
+        lo = get(self._lo, self.src.lo if self.src.lo is not None else 0)
+        return lo, get(self._hi, self.src.hi)
+
+    def fraction(self):
+        """filled part of the bar: 0..1, None if there is no value or valid range"""
+        v, (lo, hi) = self.src.get(), self.limits()
+        try:
+            return min(1.0, max(0.0, (float(v) - lo) / (hi - lo))) if hi > lo else None
+        except (TypeError, ValueError):  # None or not a number
+            return None
+
+    def draw(self, cv, x, y, w, h, selected, editing):
+        c = self.fg(selected)
+        bw = int(w * self.BAR_W) - 1
+        bx = x + w - bw - 1  # 1 px off the right edge: room for the cursor
+        cv.clip((x, y, bx - x - 4, h))
+        cv.text(x, y, self.label, c, height=h)
+        cv.clip(None)
+        cv.text(bx, y, self.value_text(), c, align="center", width=bw, height=h, font=cv.small)
+        f = self.fraction()
+        fw = round((bw - 2) * f) if f else 0
+        if fw > 0:  # inverted: the text turns dark where the bar is filled
+            cv.rect(bx + 1, y + 2, fw, h - 4, invert=True)
+        # outline last: inverting its antialiased corner pixels would leave them grey
+        cv.rect(bx, y + 1, bw, h - 2, c, fill=False, radius=2)
+
+
 class Edit(Value):
     """Editable value. Push to edit, turn to change, push to write,
     long push (or back) to cancel.

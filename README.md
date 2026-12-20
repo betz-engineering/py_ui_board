@@ -110,6 +110,9 @@ To display or edit dynamic values you can pass a PV name (resolved by the select
 ```python
 Value("LLRF:ioc:MEM_FREE", prec=0)
 Value("LLRF:ioc:UPTIME")
+Bar("LLRF:ioc:MEM_USED", label="IOC memory", hi="LLRF:ioc:MEM_MAX", fmt=fmt_bytes)  # "65 MiB", limit from a PV
+mem_max, mem_free = source("LLRF:ioc:MEM_MAX"), source("LLRF:ioc:MEM_FREE")
+Bar(lambda: mem_max.get() - mem_free.get(), label="RAM used", hi=mem_max, fmt=fmt_bytes)  # "3.4 GiB"
 reset = source("LLRF:ioc:SYSRESET", writable=True)  # look it up once, not in the lambda (CA: connects now)
 Action("Reboot IOC", lambda: reset.set(1), confirm="Reboot?")
 ```
@@ -118,6 +121,7 @@ Action("Reboot IOC", lambda: reset.set(1), confirm="Reboot?")
 |--------------------------------|----------------------------------------------------------------|
 | `Value(src)`                   | label + formatted value + unit, read only                      |
 | `Text(label, func)`            | free text (IP address, git hash, ...)                          |
+| `Bar(src, lo=..., hi=..., fmt=...)` | label + bar filled from `lo` to the value, the value in the bar. Limits: numbers, or PVs / functions (dynamic); default: the PV's LOPR / HOPR |
 | `Edit(src, step=..., output_pv=...)` | editable number (clamped to limits, step × 10 / × 100 above 15 / 50 ticks/s, see `Edit.ACCEL`) or enum |
 | `Status(src, label, ok=..., sticky=...)` | OK / FAIL / WARN indicator                           |
 | `Check(src, toggle=False, output_pv=...)` | check box                                           |
@@ -147,13 +151,16 @@ Permit(P + "fast", "Fast", latched=P + "fast:LATCHED", output_pv=P + "fast:RESET
 
 Subclass `Item` (a menu row) or `Screen` (full screen) and draw with the `Canvas`
 (`text`, `icon`, `rect`, `line`, `circle`, ...; colours are grey levels 0..15).
-Rounded rectangles, circles and lines are antialiased.
+Rounded rectangles, circles and lines are antialiased. `rect(..., invert=True)` inverts the
+pixels below it instead of drawing (`c -> 15 - c`), e.g. text on a filled bar.
+
+A minimal example (the built-in `Bar` does this with PVs, limits and the value in the bar):
 
 ```python
 from py_ui_board import Item
 
 
-class Bar(Item):
+class Meter(Item):
     def __init__(self, label, func, full=1.0):
         super().__init__(label)
         self.func, self.full = func, full

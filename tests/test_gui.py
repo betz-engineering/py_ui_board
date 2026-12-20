@@ -378,6 +378,89 @@ def test_antialiased_shape_cache():
     assert 0 < cv.surf.get_at((0, 0))[0] < 255  # corner is antialiased
 
 
+def test_antialiased_edge_coverage():
+    """an edge pixel gets its coverage once (was squared: too dark)"""
+    from py_ui_board import Canvas
+
+    cv = Canvas()
+    cv.rect(10, 10, 40, 13, 15, fill=False, radius=3)
+    assert 110 < cv.surf.get_at((11, 10))[0] < 145  # ~half covered: ~128, was 63
+
+
+def test_invert_rect():
+    """rect(invert=True): c -> 15 - c below the shape, antialiased edges"""
+    from py_ui_board import Canvas
+
+    def px(cv, x, y):
+        return cv.surf.get_at((x, y))[0] // 17
+
+    cv = Canvas()
+    cv.clear(2)
+    cv.rect(128, 0, 128, 64, 13)  # left half dark, right half bright
+    cv.rect(100, 10, 56, 20, radius=4, invert=True)
+    assert (px(cv, 110, 20), px(cv, 140, 20)) == (13, 2)  # inside: inverted
+    assert (px(cv, 99, 20), px(cv, 156, 20), px(cv, 110, 30)) == (2, 13, 2)  # outside: unchanged
+    assert px(cv, 100, 10) == 2  # corner cut off by the rounding: unchanged
+    assert 2 < px(cv, 101, 11) < 13  # partly covered: partly inverted
+
+    cv.clear(5)
+    cv.rect(10, 10, 20, 8, invert=True)
+    cv.rect(10, 10, 20, 8, invert=True)  # sharp rect twice: back to the original
+    assert {px(cv, x, y) for x in range(8, 32) for y in range(8, 20)} == {5}
+
+    cv.clear(0)
+    cv.rect(10, 10, 30, 10, fill=False, invert=True)  # outline only
+    assert (px(cv, 20, 10), px(cv, 20, 15)) == (15, 0)
+
+    cv.clear(0)
+    cv.clip((0, 0, 20, 64))
+    cv.rect(10, 10, 20, 8, invert=True)  # respects the clip
+    cv.clip(None)
+    assert (px(cv, 15, 12), px(cv, 25, 12)) == (15, 0)
+    cv.rect(250, 60, 20, 10, invert=True)  # partly outside the screen
+    assert px(cv, 255, 63) == 15
+
+
+def test_fmt_bytes():
+    from py_ui_board import fmt_bytes
+
+    K, M, G = 2**10, 2**20, 2**30
+    cases = {0: "0 B", 512: "512 B", 980 * K: "980 KiB", 65.2 * M: "65 MiB", 3.4 * G: "3.4 GiB", 20.8e9: "19 GiB"}
+    cases.update({9.96 * M: "10 MiB", 999.6 * M: "1.0 GiB", 1010 * M: "1.0 GiB", None: "---"})  # unit boundaries
+    assert {v: fmt_bytes(v) for v in cases} == cases
+
+
+def test_bar():
+    from py_ui_board import Bar, Canvas, fmt_bytes
+
+    used, mem_max = FakeRecord(3.4 * 2**30), FakeRecord(20 * 2**30)
+    b = Bar(used, label="RAM", hi=mem_max, fmt=fmt_bytes)  # dynamic limit
+    assert (b.label, b.limits(), b.value_text()) == ("RAM", (0, 20 * 2**30), "3.4 GiB")
+    assert abs(b.fraction() - 0.17) < 1e-9
+    mem_max.value = 6.8 * 2**30
+    assert b.fraction() == 0.5
+    assert Bar(FakeRecord(7.0), lo=5, hi=10).fraction() == 0.4  # static limits
+    assert Bar(FakeRecord(12), hi=10).fraction() == 1.0  # clamped
+    assert Bar(FakeRecord(-1), hi=10).fraction() == 0.0
+    pv_lim = FakeRecord(2.5, LOPR=0, HOPR=5)  # limits of the PV
+    assert (Bar(pv_lim).limits(), Bar(pv_lim).fraction()) == ((0, 5), 0.5)
+    for no_range in (Bar(FakeRecord(1)), Bar(FakeRecord(1), lo=2, hi=2), Bar(FakeRecord(None), hi=10)):
+        assert no_range.fraction() is None  # no hi / hi <= lo / no value: empty bar
+    mem_max.value = None
+    assert b.fraction() is None  # dynamic limit not available
+
+    # drawn: text dark on the filled part, bright on the empty part
+    mem_max.value = 6.8 * 2**30
+    cv = Canvas()
+    b.draw(cv, 0, 0, 256, 13, False, False)
+    bx = 128  # bar on the right half
+    assert cv.surf.get_at((bx + 2, 6))[0] == 255  # left end of the fill: inverted background
+    assert cv.surf.get_at((250, 6))[0] == 0  # right end: empty
+    filled = [cv.surf.get_at((x, y))[0] for x in range(bx + 2, bx + 64) for y in range(3, 10)]
+    empty = [cv.surf.get_at((x, y))[0] for x in range(bx + 64, 254) for y in range(3, 10)]
+    assert min(filled) == 0 and max(empty) == 255  # the text, split at the fill edge
+
+
 def test_title_info():
     """title bar: clock while the cursor is hidden, else the selected row's desc"""
     import re

@@ -14,6 +14,7 @@ from pathlib import Path
 from py_ui_board import (
     BOARD_TYPE,
     Action,
+    Bar,
     Check,
     Edit,
     LogView,
@@ -62,9 +63,9 @@ def build():
         "LLRF",
         [
             Edit(P + "llrf:amp"),
-            Value(P + "llrf:amp:RBV"),
             Edit(P + "llrf:phs"),
-            Value(P + "llrf:phs:RBV"),
+            Bar(P + "llrf:amp:RBV", hi=2),
+            Bar(P + "llrf:phs:RBV"),
             Menu("Pulse", [Edit(P + "llrf:pulse_w"), Edit(P + "llrf:rep_rate")]),
             Menu(
                 "Trigger",
@@ -126,7 +127,7 @@ def build():
                 "Hardware",
                 [
                     Menu("FPGA voltages", [Value(v) for v in VOLTS], columns=2),
-                    Menu("Fans", [Value(f) for f in FANS]),
+                    Menu("Fans", [Bar(f, hi=6000) for f in FANS]),
                     Status(P + "hw:psu", ok=lambda v: v == 1),
                 ],
             ),
@@ -151,8 +152,8 @@ def build():
                 goto=interlock,
             ),
             Status(P + "clk:mrf_ok", "MRF link", desc="Timing link subsystem", goto=clocks),
-            Value(P + "llrf:amp:RBV", label="Amp", desc="RF amplitude readback", goto=llrf),
-            Value(P + "llrf:phs", label="Phase", desc="RF phase readback", goto=llrf),
+            Bar(P + "llrf:amp:RBV", hi=2, goto=llrf),
+            Bar(P + "llrf:phs:RBV", goto=llrf),
             menu,
         ],
         columns=2,
@@ -168,7 +169,8 @@ def simulate(get, put):
     put(name, value) access the records: FakeRecords or softioc records."""
     while True:
         time.sleep(0.2)
-        put(P + "llrf:amp:RBV", get(P + "llrf:amp") + random.gauss(0, 0.002))
+        put(P + "llrf:amp:RBV", get(P + "llrf:amp") + random.gauss(0, 0.005))
+        put(P + "llrf:phs:RBV", get(P + "llrf:phs") + random.gauss(0, 0.005))
         for v in VOLTS:
             put(v, get(v) + random.gauss(0, 0.001))
         for f in FANS:

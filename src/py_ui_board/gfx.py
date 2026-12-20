@@ -77,10 +77,11 @@ class Canvas:
     def clip(self, rect=None):
         self.surf.set_clip(rect)
 
-    def rect(self, x, y, w, h, c=15, fill=True, radius=0):
+    def rect(self, x, y, w, h, c=15, fill=True, radius=0, invert=False):
         """Rectangle. With radius > 0 the rounded corners are antialiased,
-        straight edges stay sharp."""
-        if radius > 0:
+        straight edges stay sharp. invert: instead of drawing in grey level c,
+        invert the pixels below (c -> 15 - c), e.g. text on a progress bar."""
+        if radius > 0 or invert:
 
             def draw(s, k):
                 pygame.draw.rect(
@@ -91,9 +92,9 @@ class Canvas:
                     border_radius=radius * k,
                 )
 
-            self.shape(x, y, w, h, draw, c, key=("rect", w, h, fill, radius))
+            self.shape(x, y, w, h, draw, c, key=("rect", w, h, fill, radius), invert=invert)
         else:
-            pygame.draw.rect(self.surf, grey(c), (x, y, w, h), 0 if fill else 1, border_radius=radius)
+            pygame.draw.rect(self.surf, grey(c), (x, y, w, h), 0 if fill else 1)
 
     def hline(self, x0, x1, y, c=15):
         pygame.draw.line(self.surf, grey(c), (x0, y), (x1, y))
@@ -107,12 +108,13 @@ class Canvas:
     def circle(self, x, y, r, c=15, fill=True):
         pygame.draw.aacircle(self.surf, grey(c), (x, y), r, 0 if fill else 1)
 
-    def shape(self, x, y, w, h, draw, c=15, key=None):
+    def shape(self, x, y, w, h, draw, c=15, key=None, invert=False):
         """Draw an arbitrary antialiased shape by supersampling.
 
         draw(surface, k) paints white on a (w * k) x (h * k) surface with alpha;
-        the result is scaled down and blitted at (x, y) in grey level c. Pass a
-        hashable key to cache the rendered shape (e.g. the cursor outline).
+        the result is scaled down and blitted at (x, y) in grey level c, or with
+        invert=True inverts the pixels below it. Pass a hashable key to cache the
+        rendered shape (e.g. the cursor outline).
         """
         mask = self._shape_cache.get(key) if key is not None else None
         if mask is None:
@@ -120,13 +122,25 @@ class Canvas:
             big = pygame.Surface((w * k, h * k), pygame.SRCALPHA)
             draw(big, k)
             mask = pygame.transform.smoothscale(big, (w, h))
+            # smoothscale darkens the colour of edge pixels by their coverage;
+            # make it white, so the coverage (alpha) only counts once when blitting
+            mask.fill((255, 255, 255, 0), special_flags=pygame.BLEND_RGBA_MAX)
             if key is not None:
                 if len(self._shape_cache) > 256:
                     self._shape_cache.clear()
                 self._shape_cache[key] = mask
-        img = mask.copy()
-        img.fill(grey(c) + (255,), special_flags=pygame.BLEND_RGBA_MULT)  # white -> grey c, alpha kept
-        self.surf.blit(img, (x, y))
+        if invert:
+            # the pixels below the shape, inverted (255 - p), with the coverage of the shape as alpha
+            r = pygame.Rect(x, y, w, h).clip(self.surf.get_rect())
+            img = pygame.Surface(r.size, pygame.SRCALPHA)
+            img.fill((255, 255, 255, 255))
+            img.blit(self.surf, (0, 0), r, special_flags=pygame.BLEND_RGB_SUB)
+            img.blit(mask, (0, 0), (r.x - x, r.y - y, r.w, r.h), special_flags=pygame.BLEND_RGBA_MULT)
+            self.surf.blit(img, r)
+        else:
+            img = mask.copy()
+            img.fill(grey(c) + (255,), special_flags=pygame.BLEND_RGBA_MULT)  # white -> grey c, alpha kept
+            self.surf.blit(img, (x, y))
 
     # ------------------------------------------------------------------ text
     def text_width(self, s, font=None):
