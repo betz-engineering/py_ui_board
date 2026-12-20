@@ -116,8 +116,11 @@ Label, unit, precision, limits and enum strings come from the PV (DESC, EGU, PRE
 ZNAM / ONAM, ZRST ...). The keyword arguments `label`, `desc`, `egu`, `prec`, `lo`, `hi`, `enums` and `writable`
 override them for that one row.
 
+Every item also takes `goto=` (a push opens that screen) and `desc=` (a help text in the title bar while the row is
+selected), see [Menus](#menus).
+
 The screenshots below are made from the code shown with them, with mockup PVs (`docs/make_screenshots.py`
-runs the examples of this README).
+runs the examples of this README). They show only the rows, narrower than the display (160 instead of 256 px).
 
 | Item | Description |
 |------|-------------|
@@ -129,15 +132,13 @@ runs the examples of this README).
 | [`Permit(src, label, latched=..., ...)`](#permit) | interlock permit, instantaneous and latched |
 | [`Check(src, toggle=False, use_rbv=False, rbv_pv=...)`](#check) | check box |
 | [`Action(label, func, confirm=...)`](#action) | button, optionally with a yes / no question |
-| [`Separator(label)`, `ColumnBreak()`](#separator-and-columnbreak) | headings and columns |
-| [`Menu`, `LogView`, ... as an item; `Back()`](#submenus-and-back) | rows which open another screen; one level up |
-| [`goto=`, `desc=`](#goto-and-desc) | any row opens a screen; help text in the title bar |
+| [`Separator(label)`, `ColumnBreak()`, `Back()`, submenus](#menus) | menu structure, see [Menus](#menus) |
 
 ### Value
 The most common item: a read-only value with its unit, formatted with the precision of the PV.
 Typical use: read-backs, measurements, counters.
 
-<!-- screenshot: value title="Readbacks" -->
+<!-- screenshot: value -->
 ```python
 Value("LLRF:amp:RBV")                                  # label, unit and precision from the PV
 Value("LLRF:phs:RBV", label="Phase readback", prec=2)  # metadata overridden
@@ -149,7 +150,7 @@ Value("LLRF:ioc:MEM_FREE", fmt=fmt_bytes)              # fmt: own formatting of 
 ### Text
 Free text from a function, for information which isn't a number: IP address, host name, firmware version.
 
-<!-- screenshot: text title="System" -->
+<!-- screenshot: text -->
 ```python
 Text("IP address", lambda: "192.168.1.42")
 Text("Firmware", lambda: "v1.4.2-g1a2b3c4")
@@ -165,7 +166,7 @@ fan speeds, anything where the value relative to a range matters more than the n
 Without them, the limits of the PV are used (LOPR / HOPR), and `lo` falls back to 0. Without a value or valid
 range, the bar stays empty.
 
-<!-- screenshot: bar title="Hardware" -->
+<!-- screenshot: bar -->
 ```python
 Bar("LLRF:amp:RBV")                                   # limits of the PV: 0 .. 5 MV
 Bar("LLRF:fan1", hi=6000)                             # static limit
@@ -186,8 +187,8 @@ the value.
   `use_rbv=True` for the common naming `<src>:RBV`, or `rbv_pv=` for any other PV. Editing starts from the
   value of the set-point, with its limits and precision.
 
-<!-- screenshot: edit title="LLRF" inputs="push cw cw cw" -->
-<!-- screenshot: edit_enum title="LLRF" inputs="cw cw push cw" -->
+<!-- screenshot: edit inputs="push cw cw cw" -->
+<!-- screenshot: edit_enum inputs="cw cw push cw" -->
 ```python
 Edit("LLRF:amp")                                 # number, step 0.001 (PREC = 3), 0 .. 5 MV
 Edit("LLRF:phs", use_rbv=True, step=0.5)         # shows LLRF:phs:RBV, writes LLRF:phs
@@ -206,7 +207,7 @@ By default the value is OK when it's true. `ok=` is a function value → `True` 
 (WARN). With `sticky=True` a FAIL is remembered: when the value is good again, the row shows WARN and a `*`
 until the user pushes it.
 
-<!-- screenshot: status title="Health" -->
+<!-- screenshot: status -->
 ```python
 Status("LLRF:ref_ok")                                    # 1 = OK, 0 = FAIL
 Status("LLRF:pll_lock", sticky=True)                     # remembers a loss of lock
@@ -221,7 +222,7 @@ latch comes from a PV (`latched=`), or is kept in software (`software_latch=True
 A push resets the latch: it calls `reset=`, writes 1 to `output_pv=`, or clears the software latch. Rows which
 react to a push have a dotted underline.
 
-<!-- screenshot: permit title="Interlocks" -->
+<!-- screenshot: permit -->
 ```python
 Permit("LLRF:ilk:slow", "Slow permit", software_latch=True)
 Permit("LLRF:ilk:fast", "Fast permit", latched="LLRF:ilk:fast_latch", output_pv="LLRF:ilk:fast_reset")
@@ -236,7 +237,7 @@ A check box for on / off values. Display only by default; with `toggle=True` a p
 separate read-back (`use_rbv=True` for `<src>:RBV`, or `rbv_pv=`), the box shows the read-back and a push writes
 its inverted state to the set-point `src`.
 
-<!-- screenshot: check title="Settings" -->
+<!-- screenshot: check -->
 ```python
 Check("LLRF:loop", use_rbv=True)               # shows LLRF:loop:RBV, a push writes LLRF:loop
 Check("LLRF:ext_trg", toggle=True)             # push toggles the PV
@@ -248,8 +249,8 @@ Check(lambda: True, "Network up")              # display only
 A button which runs a function on a push, optionally after a yes / no question (`confirm=True` asks
 "label?", or give the question).
 
-<!-- screenshot: action title="Commands" inputs="cw" -->
-<!-- screenshot: action_confirm title="Commands" inputs="cw push" -->
+<!-- screenshot: action inputs="cw" -->
+<!-- screenshot: action_confirm inputs="cw push" -->
 ```python
 Action("Fire trigger", lambda: log.info("manual trigger"))
 reset = source("LLRF:ioc:SYSRESET", writable=True)  # look PVs up once, not in the lambda (CA: connects now)
@@ -258,57 +259,33 @@ Action("Reboot IOC", lambda: reset.set(1), confirm="Reboot the IOC?")
 ![Action](docs/img/action.png)
 ![Action with confirm](docs/img/action_confirm.png)
 
-### Separator and ColumnBreak
-`Separator(label)` is a heading between groups of rows; the cursor skips it. In menus with several columns
-(`columns=2`), `ColumnBreak()` starts the next column (or page); without it the columns are filled top to bottom.
+## Menus
+`Menu(title, items, columns=1, back=True, cursor_timeout=None)`
 
-<!-- screenshot: columns -->
+* **Title bar:** the title, and on the right the help text of the selected row (`desc=`, else the PV's DESC).
+  Without a help text, or while the cursor is hidden (`cursor_timeout=N`: after N s without input), the date and
+  time. Multi-page menus show page dots.
+* **Columns:** one column scrolls; with `columns=2` items fill the columns top to bottom, page by page.
+  `ColumnBreak()` starts the next column, `Separator(label)` is a heading (the cursor skips it).
+* **Submenus:** a screen in the items (`Menu`, `LogView`, ...) becomes a row which opens it. `goto=screen` makes any
+  item do that on a push.
+* **Back:** a `Back` row is appended (`back=False`: none, e.g. on the home screen). Long push or the back button: one
+  level up.
+
+<!-- screenshot: menu inputs="cw cw" -->
 ```python
-Menu("Clocks & Timing", [
-    Separator("Reference"),
-    Status("LLRF:ref_ok"),
-    Value("LLRF:clk:freq"),
-    ColumnBreak(),
-    Separator("PLL"),
-    Status("LLRF:pll_lock", sticky=True),
-    Value("LLRF:clk:glitches"),
-], columns=2, back=False)
-```
-![Separator and ColumnBreak](docs/img/columns.png)
-
-### Submenus and Back
-Any screen in the items of a `Menu` becomes a row which opens it: submenus, a `LogView`, own screens. A `Back` row
-is appended to every menu (`back=False`: none, e.g. for the home screen). A long push or the back button also goes
-one level up.
-
-<!-- screenshot: submenus -->
-```python
-Menu("Main menu", [
-    Menu("LLRF", [Edit("LLRF:amp"), Edit("LLRF:phs")]),
-    LogView("Log"),
-    Action("Fire trigger", lambda: log.info("manual trigger")),
-])
-```
-![Submenus and Back](docs/img/submenus.png)
-
-### goto and desc
-Every item takes `goto=screen`: a push opens that screen. Typical use: a home screen with one row per subsystem,
-each opening its details. `desc="..."` is a help text, shown on the right of the title bar while the row is
-selected (for PVs: the DESC field, if not overridden). Without a help text, or when the cursor is hidden
-(`cursor_timeout=`), the title bar shows the date and time.
-
-<!-- screenshot: goto title="RF Station" inputs="cw" -->
-```python
-llrf = Menu("LLRF", [Edit("LLRF:amp"), Edit("LLRF:phs")])
-clocks = Menu("Clocks", [Status("LLRF:ref_ok"), Status("LLRF:pll_lock")])
+llrf = Menu("LLRF", [Edit("LLRF:amp"), Edit("LLRF:phs", use_rbv=True)])
 Menu("RF Station", [
-    Status("LLRF:ref_ok", "Clocks", desc="Clock subsystem", goto=clocks),
+    Separator("Clocks"),
+    Status("LLRF:ref_ok"),
+    Status("LLRF:pll_lock", sticky=True),
+    ColumnBreak(),
+    Separator("RF"),
     Value("LLRF:amp:RBV", label="Amp", desc="RF amplitude readback", goto=llrf),
-    Value("LLRF:phs:RBV", label="Phase", goto=llrf),
-], back=False)
+    llrf,
+], columns=2)
 ```
-![goto and desc](docs/img/goto.png)
-
+![Menu](docs/img/menu.png)
 
 ## Custom widgets
 

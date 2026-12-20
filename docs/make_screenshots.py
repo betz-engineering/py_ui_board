@@ -4,11 +4,13 @@
 A marker comment in README.md asks for a screenshot of the next python code
 block:
 
-    <!-- screenshot: edit title="LLRF" inputs="push cw cw" -->
+    <!-- screenshot: edit inputs="push cw cw" -->
 
 The code block is run like a script, with the example PVs below (FakeRecords).
-Its top-level expressions which give an Item become the rows of a Menu (titled
-`title`); an expression which gives a Screen (e.g. a Menu) is shown instead.
+Its top-level expressions which give an Item become the rows of a Menu, and
+the screenshot shows only these rows, ROW_W px wide (or `width=`). An
+expression which gives a Screen (e.g. a Menu) is shown on the whole display
+instead, and so is a screen which the inputs open (e.g. a Confirm dialog).
 `inputs` are encoder events played before the screenshot: cw / ccw (turn one
 step), push (short push), long (long push). The result is saved as
 docs/img/NAME.png. So the code in the README is exactly what made its picture.
@@ -36,6 +38,7 @@ ROOT = Path(__file__).resolve().parent.parent
 README = ROOT / "README.md"
 IMG_DIR = ROOT / "docs" / "img"
 SCALE = 3
+ROW_W = 160  # px, width of the rows in screenshots of items (the display: 256)
 PALETTE = [(int(g * 17), int(g * 17), int(g * 15.5)) for g in range(16)]  # the simulator's OLED colours
 INPUTS = {"cw": 1, "ccw": -1, "push": EV.ENC_S, "long": EV.ENC_L}
 MARKER = re.compile(r"<!--\s*screenshot:\s*(.*?)\s*-->")
@@ -107,8 +110,8 @@ def examples(text):
         raise SystemExit(f"screenshot markers without a python block: {pending}")
 
 
-def run(code, title, columns):
-    """Run an example, return the Screen to show"""
+def run(code):
+    """Run an example. Returns (the Screen it gives or None, [the Items it gives])"""
     ns = {name: getattr(py_ui_board, name) for name in py_ui_board.__all__}  # from py_ui_board import *
     ns["log"] = logging.getLogger("example")
     rows, screen = [], None
@@ -121,25 +124,44 @@ def run(code, title, columns):
                 rows.append(value)
         else:
             exec(compile(ast.Module([node], []), "<README>", "exec"), ns)
-    return screen or Menu(title, rows, columns=columns, back=False)
+    return screen, rows
+
+
+def rows_only(gui, menu, width):
+    """Draw only the rows of `menu` (state: cursor, edit mode), `width` px
+    wide, without the title bar. Returns the part of the canvas."""
+    cv, n = gui.cv, len(menu.items)
+    if n * Menu.ROW_H > cv.surf.get_height():
+        raise SystemExit(f"{n} rows don't fit into one screenshot")
+    cv.clear()
+    for i in range(n):
+        menu._draw_item(cv, i, 0, i * Menu.ROW_H, width)
+    return cv.surf.subsurface((0, 0, width, n * Menu.ROW_H))
 
 
 def screenshot(opts, code):
-    """Run one example. Returns (name, image surface)."""
+    """Run one example. Returns (name, image surface).
+    Items only: their rows, ROW_W px wide. A Screen (or a screen opened by
+    the inputs, e.g. a Confirm dialog): the whole display."""
     name, *rest = shlex.split(opts)
     kw = dict(s.split("=", 1) for s in rest)
     pv._reset()
     pv.MockSource.registry.clear()
     pv.use("mock")
     mock_pvs()
-    screen = run(code, kw.get("title", name.capitalize()), int(kw.get("columns", 1)))
+    screen, rows = run(code)
+    items_menu = None if screen else Menu("", rows, back=False)
     inputs = [INPUTS[s] for s in kw.get("inputs", "").split()]
-    gui = Gui(Board(inputs), screen)
+    gui = Gui(Board(inputs), screen or items_menu)
     for _ in range(len(inputs) + 2):  # the start frame, the inputs, one more frame to show the result
         gui.tick()
-    img = pygame.Surface(gui.cv.surf.get_size(), depth=8)  # grey level = palette index
+    if gui.screen is items_menu:
+        surf = rows_only(gui, items_menu, int(kw.get("width", ROW_W)))
+    else:
+        surf = gui.cv.surf
+    img = pygame.Surface(surf.get_size(), depth=8)  # grey level = palette index
     img.set_palette(PALETTE)
-    pygame.surfarray.blit_array(img, pygame.surfarray.array_red(gui.cv.surf) // 17)
+    pygame.surfarray.blit_array(img, pygame.surfarray.array_red(surf) // 17)
     return name, pygame.transform.scale_by(img, SCALE)
 
 
