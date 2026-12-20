@@ -201,7 +201,7 @@ class Menu(Screen):
                 item.adjust(n)
             if ev & EV.ENC_S:
                 self.editing = False  # also if the write fails
-                item.commit()
+                self.editing = bool(item.commit())  # True: e.g. the next field of an IpEdit
             if ev & (EV.ENC_L | EV.BACK_S):
                 item.cancel()
                 self.editing = False

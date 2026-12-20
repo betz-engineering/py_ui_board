@@ -102,25 +102,12 @@ These are full-screen objects. Most of the time you will use the `Menu` object.
 | Custom       | Fully custom screens are supported (dashboards) |
 
 ## Items (menu widgets)
-Items are the rows of a `Menu`. The user moves the cursor (an outline) with the encoder and pushes to act on the
-selected row. Most items have a label on the left and a value on the right; editable values are underlined.
+The rows of a `Menu`. `src` is a PV name (see [PV backends](#pv-backends)), a softioc record, a function or a
+`Source`. Label, unit, precision, limits and enums come from the PV; `label`, `desc`, `egu`, `prec`, `lo`, `hi`,
+`enums`, `writable` override them. All items take `goto=`, `desc=` (see [Menus](#menus)) and `enabled=` (false:
+dimmed, not editable).
 
-Items which show a value take a source `src`:
-
-* a PV name, resolved by the selected [PV backend](#pv-backends): `"LLRF:amp"`
-* a softioc record (with the `softioc` backend)
-* a function, e.g. `lambda: 48.2`
-* a `Source` object, e.g. from `source(...)`
-
-Label, unit, precision, limits and enum strings come from the PV (DESC, EGU, PREC, DRVL / DRVH or LOPR / HOPR,
-ZNAM / ONAM, ZRST ...). The keyword arguments `label`, `desc`, `egu`, `prec`, `lo`, `hi`, `enums` and `writable`
-override them for that one row.
-
-Every item also takes `goto=` (a push opens that screen) and `desc=` (a help text in the title bar while the row is
-selected), see [Menus](#menus).
-
-The screenshots below are made from the code shown with them, with mockup PVs (`docs/make_screenshots.py`
-runs the examples of this README). They show only the rows, narrower than the display (160 instead of 256 px).
+The screenshots are made from the examples by `docs/make_screenshots.py`.
 
 | Item | Description |
 |------|-------------|
@@ -128,6 +115,7 @@ runs the examples of this README). They show only the rows, narrower than the di
 | [`Text(label, func)`](#text) | free text (IP address, git hash, ...) |
 | [`Bar(src, lo=..., hi=..., fmt=...)`](#bar) | label + bar filled from `lo` to the value, the value in the bar |
 | [`Edit(src, step=..., use_rbv=False, rbv_pv=...)`](#edit) | editable number or enum |
+| [`IpEdit(src, label, prefix=True, ...)`](#ipedit) | editable IPv4 address `192.168.1.3/24` |
 | [`Status(src, label, ok=..., sticky=...)`](#status) | OK / FAIL / WARN indicator |
 | [`Permit(src, label, latched=..., ...)`](#permit) | interlock permit, instantaneous and latched |
 | [`Check(src, toggle=False, use_rbv=False, rbv_pv=...)`](#check) | check box |
@@ -135,20 +123,18 @@ runs the examples of this README). They show only the rows, narrower than the di
 | [`Separator(label)`, `ColumnBreak()`, `Back()`, submenus](#menus) | menu structure, see [Menus](#menus) |
 
 ### Value
-The most common item: a read-only value with its unit, formatted with the precision of the PV.
-Typical use: read-backs, measurements, counters.
-
+A non-editable value with unit and precision.
 <!-- screenshot: value -->
 ```python
-Value("LLRF:amp:RBV")                                  # label, unit and precision from the PV
-Value("LLRF:phs:RBV", label="Phase readback", prec=2)  # metadata overridden
-Value(lambda: 48.25, label="Board temp.", egu="°C", prec=1)  # any function
-Value("LLRF:ioc:MEM_FREE", fmt=fmt_bytes)              # fmt: own formatting of the value
+Value("LLRF:amp:RBV")
+Value("LLRF:phs:RBV", label="Phase readback", prec=2)
+Value(lambda: 48.25, label="Board temp.", egu="°C", prec=1)
+Value("LLRF:ioc:MEM_FREE", fmt=fmt_bytes)
 ```
 ![Value](docs/img/value.png)
 
 ### Text
-Free text from a function, for information which isn't a number: IP address, host name, firmware version.
+An arbitrary dynamic string returned from a python function.
 
 <!-- screenshot: text -->
 ```python
@@ -159,96 +145,86 @@ Text("Uptime", lambda: "3 days 04:12")
 ![Text](docs/img/text.png)
 
 ### Bar
-A value as a bar, filled from `lo` to the value, with the value in its centre. Typical use: fill levels, memory,
-fan speeds, anything where the value relative to a range matters more than the number.
-
-`lo` and `hi` are numbers (static limits) or a PV name, function or `Source` (dynamic limits, read every frame).
-Without them, the limits of the PV are used (LOPR / HOPR), and `lo` falls back to 0. Without a value or valid
-range, the bar stays empty.
+Bar-graph. `lo`, `hi` are the limits defined as `float` (static) or `source` (dynamic). Default: the PV's LOPR / HOPR.
 
 <!-- screenshot: bar -->
 ```python
-Bar("LLRF:amp:RBV")                                   # limits of the PV: 0 .. 5 MV
-Bar("LLRF:fan1", hi=6000)                             # static limit
-Bar("LLRF:ioc:MEM_USED", label="IOC memory", hi="LLRF:ioc:MEM_MAX", fmt=fmt_bytes)  # limit from a PV
+Bar("LLRF:amp:RBV")
+Bar("LLRF:fan1", hi=6000)
+Bar("LLRF:ioc:MEM_USED", label="IOC memory", hi="LLRF:ioc:MEM_MAX", fmt=fmt_bytes)
 mem_max, mem_free = source("LLRF:ioc:MEM_MAX"), source("LLRF:ioc:MEM_FREE")
 Bar(lambda: mem_max.get() - mem_free.get(), label="RAM used", hi=mem_max, fmt=fmt_bytes)
 ```
 ![Bar](docs/img/bar.png)
 
 ### Edit
-An editable value: push to edit, turn to change, push to write, long push to cancel. While editing, arrows mark
-the value.
-
-* Numbers: the step is one digit of the precision (or `step=`), the value is clamped to the limits (DRVL / DRVH).
-  Turning faster multiplies the step by 10 and 100 (see `Edit.ACCEL`).
-* Enums (bo / mbbo records or `enums=[...]`): turning cycles through the choices.
-* `src` is the PV which is written: the set-point. If its read-back is a separate PV, the row shows the read-back:
-  `use_rbv=True` for the common naming `<src>:RBV`, or `rbv_pv=` for any other PV. Editing starts from the
-  value of the set-point, with its limits and precision.
+Editable value. Writes to the PV.
+Push, turn, push to write; long push cancels. Turning fast multiplies the step by 10 / 100.
+`src` is written; `use_rbv=True` shows `<src>:RBV` (or `rbv_pv=`).
 
 <!-- screenshot: edit inputs="push cw cw cw" -->
 <!-- screenshot: edit_enum inputs="cw cw push cw" -->
 ```python
-Edit("LLRF:amp")                                 # number, step 0.001 (PREC = 3), 0 .. 5 MV
-Edit("LLRF:phs", use_rbv=True, step=0.5)         # shows LLRF:phs:RBV, writes LLRF:phs
-Edit("LLRF:trg:src")                             # enum
+Edit("LLRF:amp")
+Edit("LLRF:phs", use_rbv=True, step=0.5)
+Edit("LLRF:trg:src")  # enum
 ```
-Editing the amplitude (push, three steps clockwise), and the trigger source:
-
 ![Edit a number](docs/img/edit.png)
 ![Edit an enum](docs/img/edit_enum.png)
 
-### Status
-An OK / FAIL / WARN indicator. Bad states are drawn inverted, so they stand out. Typical use: health of a
-subsystem, lock and link indicators, and on the home screen with `goto=` to the details.
+### IpEdit
+A push moves to the next field, the last one writes. `prefix=False`: no `/24`.
 
-By default the value is OK when it's true. `ok=` is a function value → `True` (OK), `False` (FAIL) or `None`
-(WARN). With `sticky=True` a FAIL is remembered: when the value is good again, the row shows WARN and a `*`
-until the user pushes it.
+<!-- screenshot: ipedit width=252 inputs="cw cw push push cw" -->
+```python
+dhcp = FuncSource(net.get_dhcp, net.set_dhcp)
+Status(lambda: net.link("eth0"), "eth0", texts=("UP", "NO CABLE", "DOWN"))
+Check(dhcp, "DHCP", toggle=True)
+IpEdit(FuncSource(net.get_ip, net.set_ip), "IP address", rbv_pv=net.current_ip, enabled=lambda: not dhcp.get())
+IpEdit(FuncSource(net.get_gw, net.set_gw), "Gateway", prefix=False, enabled=lambda: not dhcp.get())
+```
+![IpEdit](docs/img/ipedit.png)
+
+### Status
+A status indicator for error, warning, OK state.
+
+`ok=`: value → `True` / `False` / `None` (OK / FAIL / WARN). `sticky=True` latches a FAIL (WARN, `*`) until pushed.
 
 <!-- screenshot: status -->
 ```python
-Status("LLRF:ref_ok")                                    # 1 = OK, 0 = FAIL
-Status("LLRF:pll_lock", sticky=True)                     # remembers a loss of lock
-Status("LLRF:psu", ok=lambda v: [False, True, None][v])  # FAULT / OK / DEGRADED (= WARN)
-Status(lambda: True, "IOC")                              # any function
+Status("LLRF:ref_ok")
+Status("LLRF:pll_lock", sticky=True)
+Status("LLRF:psu", ok=lambda v: [False, True, None][v])
+Status(lambda: True, "IOC")
 ```
 ![Status](docs/img/status.png)
 
 ### Permit
-An interlock permit: the circle is the instantaneous permit, the square the latched one (filled = OK). The
-latch comes from a PV (`latched=`), or is kept in software (`software_latch=True`: trips when the permit drops).
-A push resets the latch: it calls `reset=`, writes 1 to `output_pv=`, or clears the software latch. Rows which
-react to a push have a dotted underline.
+A interlock status indicator as commonly used at the Advanced Light Source.
+Circle: instantaneous permit, square: latched permit (`latched=` or `software_latch=True`). A push resets the latch (`reset=`, `output_pv=`).
 
 <!-- screenshot: permit -->
 ```python
 Permit("LLRF:ilk:slow", "Slow permit", software_latch=True)
 Permit("LLRF:ilk:fast", "Fast permit", latched="LLRF:ilk:fast_latch", output_pv="LLRF:ilk:fast_reset")
-Permit(lambda: True, "MPS permit")                       # instantaneous only
+Permit(lambda: True, "MPS permit")
 ```
-Here the fast interlock tripped: the permit is back (circle), the latch (square) waits for a reset.
-
 ![Permit](docs/img/permit.png)
 
 ### Check
-A check box for on / off values. Display only by default; with `toggle=True` a push flips the PV. With a
-separate read-back (`use_rbv=True` for `<src>:RBV`, or `rbv_pv=`), the box shows the read-back and a push writes
-its inverted state to the set-point `src`.
+A check-box.
+`toggle=True`: a push flips it. `use_rbv` / `rbv_pv` as for `Edit`.
 
 <!-- screenshot: check -->
 ```python
-Check("LLRF:loop", use_rbv=True)               # shows LLRF:loop:RBV, a push writes LLRF:loop
-Check("LLRF:ext_trg", toggle=True)             # push toggles the PV
-Check(lambda: True, "Network up")              # display only
+Check("LLRF:loop", use_rbv=True)
+Check("LLRF:ext_trg", toggle=True)
+Check(lambda: True, "Network up")
 ```
 ![Check](docs/img/check.png)
 
 ### Action
-A button which runs a function on a push, optionally after a yes / no question (`confirm=True` asks
-"label?", or give the question).
-
+Calls a function on push. Optional: displays a confirmation dialog.
 <!-- screenshot: action inputs="cw" -->
 <!-- screenshot: action_confirm inputs="cw push" -->
 ```python
@@ -260,6 +236,8 @@ Action("Reboot IOC", lambda: reset.set(1), confirm="Reboot the IOC?")
 ![Action with confirm](docs/img/action_confirm.png)
 
 ## Menus
+The framework holding the `Items` together.
+
 `Menu(title, items, columns=1, back=True, cursor_timeout=None)`
 
 * **Title bar:** the title, and on the right the help text of the selected row (`desc=`, else the PV's DESC).

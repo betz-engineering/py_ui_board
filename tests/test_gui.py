@@ -430,6 +430,92 @@ def test_fmt_bytes():
     assert {v: fmt_bytes(v) for v in cases} == cases
 
 
+def test_enabled():
+    """enabled=False: dimmed, no push, no goto, no dotted underline"""
+    from py_ui_board import Action, Canvas, Check
+
+    on = FakeRecord(1)
+    sp = FakeRecord(1.0, "SP", prec=1, writable=True)
+    sub = Menu("Sub", [])
+    e = Edit(sp, enabled=on)
+    rows = [e, Check(FakeRecord(0, writable=True), "c", toggle=True, enabled=False), Value(sp, goto=sub, enabled=on)]
+    rows.append(Action("Go", lambda: None, enabled=lambda: on.value))
+    assert all(r.clickable for r in rows[::2]) and not rows[1].clickable
+    on.value = 0  # dynamic
+    assert not any(r.clickable for r in rows) and e.fg(True) == e.DIM
+
+    home = Menu("Home", rows, back=False)
+    b = FakeBoard()
+    g = Gui(b, home)
+    run(g, b, EV.ENC_S)  # push on the disabled Edit: nothing
+    assert not home.editing
+    run(g, b, CW, CW, EV.ENC_S)  # disabled goto
+    assert g.screen is home
+
+    def underline(item):
+        cv = Canvas()
+        item.draw(cv, 0, 0, 200, 13, False, False)
+        return any(cv.surf.get_at((x, 11))[0] for x in range(150, 200))
+
+    assert not underline(e)
+    on.value = 1
+    assert underline(e)
+
+
+def test_ip_edit(monkeypatch):
+    from py_ui_board import Canvas, FuncSource, IpEdit
+
+    monkeypatch.setattr(IpEdit, "ACCEL", ())  # one step per frame would be fast turning
+    cfg = {"ip": "192.168.1.3/24"}
+    ip = IpEdit(FuncSource(lambda: cfg["ip"], lambda v: cfg.update(ip=v)), "IP")
+    gw = IpEdit(FakeRecord("10.0.0.1", writable=True), "Gateway", prefix=False)
+    home = Menu("Net", [ip, gw], back=False)
+    b = FakeBoard()
+    g = Gui(b, home)
+    run(g, b, EV.ENC_S)  # edit, field 0
+    assert home.editing and (ip.field, ip.edit_value) == (0, [192, 168, 1, 3, 24])
+    run(g, b, CCW, EV.ENC_S, EV.ENC_S, CW, CW, EV.ENC_S)  # 191, next, next, 1 -> 3, next
+    assert home.editing and (ip.field, ip.edit_value) == (3, [191, 168, 3, 3, 24])
+    run(g, b, EV.ENC_S, -10)  # prefix, clamped to 0 .. 32 (the field to the end, the prefix)
+    assert ip.edit_value[4] == 14 and cfg["ip"] == "192.168.1.3/24"  # not written yet
+    run(g, b, EV.ENC_S)  # last field: written
+    assert not home.editing and cfg["ip"] == "191.168.3.3/14" and ip.field == 0
+
+    run(g, b, EV.ENC_S, CW, EV.ENC_L)  # cancelled
+    assert not home.editing and cfg["ip"] == "191.168.3.3/14"
+    ip.activate(None)
+    ip.field = 0
+    ip.adjust(100)
+    assert ip.edit_value[0] == 255  # clamped
+    ip.cancel()
+
+    gw.activate(None)  # no prefix: 4 fields
+    for _ in range(3):
+        assert gw.commit() is True
+    assert gw.commit() is None and gw.out.get() == "10.0.0.1"
+
+    assert (ip.parse("1.2.3.4"), ip.parse("1.2.3/24"), ip.parse("1.2.3.256/24"), ip.parse("")) == (
+        [1, 2, 3, 4, 32],
+        None,
+        None,
+        None,
+    )
+    bad = IpEdit(FakeRecord("dhcp", writable=True))
+    assert bad.activate(None) and bad.edit_value == [0, 0, 0, 0, 24]  # no address: start from zeros
+
+    def lit(editing):
+        """x of the lit pixels right of the label, underline row separately"""
+        cv = Canvas()
+        ip.edit_value, ip.field = [192, 168, 1, 3, 24], 1
+        cfg["ip"] = "192.168.1.3/24"
+        ip.draw(cv, 0, 0, 252, 13, False, editing)
+        text = [x for x in range(40, 252) for y in range(10) if cv.surf.get_at((x, y))[0]]
+        return min(text), any(cv.surf.get_at((x, 11))[0] for x in range(40, 252))
+
+    assert lit(False) == (252 - 72, False)  # "192.168.1.3/24", no dotted underline
+    assert lit(True)[0] >= 252 - 72 - 16  # arrows around one field only (2 x 8 px)
+
+
 def test_unit_spacing():
     """a space between value and unit, except for angles"""
     texts = [Value(FakeRecord(12.43, egu=u, prec=1)).value_text() for u in ("°", "°C", "MV", "")]

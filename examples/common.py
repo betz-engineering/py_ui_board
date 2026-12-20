@@ -17,10 +17,11 @@ from py_ui_board import (
     Bar,
     Check,
     Edit,
+    FuncSource,
+    IpEdit,
     LogView,
     Menu,
     Permit,
-    Separator,
     Status,
     Text,
     Value,
@@ -51,116 +52,122 @@ def uptime():
     return f"{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}"
 
 
+class Network:
+    """Simulated network settings, as an application would provide them"""
+
+    def __init__(self):
+        self.dhcp, self.ip, self.gw = 0, "192.168.1.3/24", "192.168.1.1"
+
+    def link(self):
+        return True
+
+    def current_ip(self):
+        return "10.0.4.17/22" if self.dhcp else self.ip
+
+    def apply(self):
+        log.info("network: %s", "DHCP" if self.dhcp else f"{self.ip} via {self.gw}")
+
+
 def build():
     """The menus. Returns the home screen. Select the PV backend before.
 
-    PVs used in functions need to be looked up and created first, as shown below.
-    This is to establish a connection, before the function is executed.
+    PVs used in functions are looked up here, once: with CA, a PV looked up in
+    the function would only connect when it is called.
     """
     ref_ok, pll_lock, mts_ok = (source(P + "clk:" + n) for n in ("ref_ok", "pll_lock", "mts_ok"))
     ilk_slow, ilk_fast, ilk_reset = (source(P + "ilk:" + n) for n in ("slow", "fast", "reset"))
-    llrf = Menu(
-        "LLRF",
+    net = Network()
+    dhcp = FuncSource(lambda: net.dhcp, lambda v: setattr(net, "dhcp", v))
+    static = lambda: not net.dhcp  # noqa: E731
+
+    # one menu per item type
+    values = Menu(
+        "Value", [Value(v) for v in VOLTS] + [Value(P + "clk:glitches"), Value(P + "ioc:heartbeat")], columns=2
+    )
+    texts = Menu("Text", [Text("IP", get_ip), Text("Host", socket.gethostname), Text("Uptime", uptime)])
+    bars = Menu("Bar", [Bar(P + "llrf:amp:RBV", hi=5)] + [Bar(f, hi=6000) for f in FANS])
+    edits = Menu(
+        "Edit",
         [
-            Edit(P + "llrf:amp"),
-            Edit(P + "llrf:phs"),
-            Bar(P + "llrf:amp:RBV", hi=2),
-            Bar(P + "llrf:phs:RBV"),
-            Menu("Pulse", [Edit(P + "llrf:pulse_w"), Edit(P + "llrf:rep_rate")]),
-            Menu(
-                "Trigger",
-                [
-                    Edit(P + "trg:src"),
-                    Edit(P + "trg:evt"),
-                    Edit(P + "trg:dly"),
-                    Action("Fire manual trigger", lambda: log.info("manual trigger")),
-                ],
+            Edit(P + "llrf:amp", use_rbv=True),
+            Edit(P + "llrf:phs", use_rbv=True),
+            Edit(P + "llrf:pulse_w"),
+            Edit(P + "llrf:rep_rate"),
+            Edit(P + "trg:src"),
+            Edit(P + "trg:evt"),
+            Edit(P + "trg:dly"),
+        ],
+    )
+    network = Menu(
+        "IpEdit",
+        [
+            Status(net.link, "eth0", texts=("UP", "NO CABLE", "DOWN")),
+            Check(dhcp, "DHCP", toggle=True),
+            IpEdit(
+                FuncSource(lambda: net.ip, lambda v: setattr(net, "ip", v)),
+                "IP",
+                desc="IP Address",
+                rbv_pv=net.current_ip,
+                enabled=static,
             ),
+            IpEdit(
+                FuncSource(lambda: net.gw, lambda v: setattr(net, "gw", v)),
+                "GW",
+                desc="Gateway Address",
+                prefix=False,
+                enabled=static,
+            ),
+            Action("Apply", net.apply, confirm="Apply network settings?"),
         ],
         columns=2,
     )
-    clocks = Menu(
-        "Clocks & Timing",
+    status = Menu(
+        "Status",
         [
             Status(P + "clk:ref_ok"),
-            Value(P + "clk:glitches"),
             Status(P + "clk:pll_lock", sticky=True),
             Status(P + "clk:adc_ok"),
             Status(P + "clk:mts_ok"),
             Status(P + "clk:mrf_ok"),
+            Status(P + "hw:psu", ok=lambda v: v == 1),
         ],
-        columns=2,
     )
-    interlock = Menu(
-        "Interlock",
+    permits = Menu(
+        "Permit",
         [
-            Permit(P + "ilk:slow", "Slow permit", software_latch=True),  # push resets it
-            # push writes 1 to ilk:fast_reset, simulate() then resets the latch
+            Permit(P + "ilk:slow", "Slow permit", software_latch=True),
             Permit(P + "ilk:fast", "Fast permit", latched=P + "ilk:fast_latch", output_pv=P + "ilk:fast_reset"),
-            Permit(lambda: True, "MPS permit"),  # display only, no latch
-            Check(P + "ilk:test_toggle", toggle=True),
-            Action("Reset all", lambda: ilk_reset.set(1), confirm="Reset all latched interlock?"),
+            Permit(lambda: True, "MPS permit"),
         ],
-        columns=2,
     )
-    system = Menu(
-        "System",
+    checks = Menu("Check", [Check(P + "ilk:test_toggle", toggle=True), Check(P + "clk:pll_lock")])
+    actions = Menu(
+        "Action",
         [
-            Separator("Network"),
-            Text("IP", get_ip),
-            Text("Host", socket.gethostname),
-            Value(P + "ioc:heartbeat"),
-            Separator("Version"),
-            Text("Git hash", lambda: "a1b2c3d"),
-            Text("Uptime", uptime),
+            Action("Fire trigger", lambda: log.info("manual trigger")),
+            Action("Reset interlocks", lambda: ilk_reset.set(1), confirm="Reset all latched interlocks?"),
         ],
-        columns=2,
     )
-    menu = Menu(
-        "Main menu",
+    widgets = Menu("Widgets", [], columns=2)
+
+    return Menu(
+        "py_ui_board Demo",
         [
-            llrf,
-            clocks,
-            interlock,
+            values,
+            texts,
+            bars,
+            edits,
+            network,
+            status,
+            permits,
+            checks,
+            actions,
             LogView("Log"),
-            Menu(
-                "Hardware",
-                [
-                    Menu("FPGA voltages", [Value(v) for v in VOLTS], columns=2),
-                    Menu("Fans", [Bar(f, hi=6000) for f in FANS]),
-                    Status(P + "hw:psu", ok=lambda v: v == 1),
-                ],
-            ),
-            system,
-        ],
-        columns=2,
-    )
-    home = Menu(
-        "RF Station",
-        [
-            Status(lambda: True, "IOC", desc="EPICS IOC subsystem", goto=system),
-            Status(
-                lambda: ref_ok.get() and pll_lock.get() and mts_ok.get(),
-                "Clocks",
-                desc="Clock and Sync. subsystem",
-                goto=clocks,
-            ),
-            Status(
-                lambda: ilk_slow.get() and ilk_fast.get(),
-                "Interlock",
-                desc="Machine safety subsystem",
-                goto=interlock,
-            ),
-            Status(P + "clk:mrf_ok", "MRF link", desc="Timing link subsystem", goto=clocks),
-            Bar(P + "llrf:amp:RBV", hi=2, goto=llrf),
-            Bar(P + "llrf:phs:RBV", goto=llrf),
-            menu,
         ],
         columns=2,
         back=False,
         cursor_timeout=5,
     )
-    return home
 
 
 # --------------------------------------------------------- simulated process

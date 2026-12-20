@@ -6,32 +6,52 @@ import time
 from .pv import source
 
 
+def _condition(x):
+    """None, a bool, or a PV name / function / Source -> None or a Source"""
+    if x is None:
+        return None
+    if isinstance(x, bool):
+        return source(lambda: x)
+    return source(x)
+
+
 class Item:
-    """Base class of a menu row"""
+    """Base class of a menu row.
+
+    enabled: None (always), a bool, or a PV name / function / Source. While
+             false, the row is drawn dimmed and doesn't react to a push (no
+             edit, no goto); editable rows lose their dotted underline.
+    """
 
     selectable = True  # reacts to a push
     focusable = True  # the cursor can stop here
+    DIM = 6  # grey level of a disabled row
 
     goto = None  # Screen to jump to on a push (see Gui.goto)
+    _enabled = None  # Source of the enabled condition, None: always enabled
 
-    def __init__(self, label="", goto=None, desc=""):
+    def __init__(self, label="", goto=None, desc="", enabled=None):
         self.label = label
         self.goto = goto
         self.desc = desc or ""  # help text, shown in the title bar while selected
+        self._enabled = _condition(enabled)
+
+    @property
+    def enabled(self):
+        return self._enabled is None or bool(self._enabled.get())
 
     @property
     def clickable(self):
-        return self.selectable or self.goto is not None
+        return (self.selectable or self.goto is not None) and self.enabled
 
     def draw(self, cv, x, y, w, h, selected, editing):
         """Draw the row. selected: the cursor is on this row (Menu draws the
         outline), editing: the row is being edited."""
         cv.text(x, y, self.label, self.fg(selected), height=h)
 
-    @staticmethod
-    def fg(selected):
-        """text colour (rows are not inverted by the cursor)"""
-        return 15
+    def fg(self, selected):
+        """text colour (rows are not inverted by the cursor), dimmed if disabled"""
+        return 15 if self.enabled else self.DIM
 
     def activate(self, gui) -> bool:
         """Short push on the row. Return True to enter edit mode."""
@@ -42,6 +62,8 @@ class Item:
         pass
 
     def commit(self):
+        """Push in edit mode. Return True to stay in edit mode (e.g. to edit
+        the next part of the value)."""
         pass
 
     def cancel(self):
@@ -79,9 +101,10 @@ class SourceItem(Item):
     keyword arguments (label, desc, egu, prec, ...) override the metadata
     of the Source."""
 
-    def __init__(self, src, goto=None, **meta):
+    def __init__(self, src, goto=None, enabled=None, **meta):
         self.src = source(src, **meta)
         self.goto = goto
+        self._enabled = _condition(enabled)
 
     @property
     def label(self):
@@ -143,8 +166,8 @@ class Value(SourceItem):
 class Text(Value):
     """Free text, e.g. Text("IP", get_ip)"""
 
-    def __init__(self, label, func=lambda: "", goto=None, desc=None):
-        super().__init__(func, label=label, goto=goto, desc=desc)
+    def __init__(self, label, func=lambda: "", goto=None, desc=None, enabled=None):
+        super().__init__(func, label=label, goto=goto, desc=desc, enabled=enabled)
 
 
 def fmt_bytes(value):
@@ -331,14 +354,110 @@ class Edit(Value):
             vx = x + w - vw - aw
             cv.icon(vx - aw, y, "caret_left", c, height=h)
             cv.icon(x + w - aw + 2, y, "caret_right", c, height=h)
-        else:  # dotted underline
+        else:  # dotted underline, if it can be edited
             vx = x + w - vw
-            for ux in range(vx, vx + vw, 2):
-                cv.hline(ux, ux, uy, 10)
+            if self.enabled:
+                for ux in range(vx, vx + vw, 2):
+                    cv.hline(ux, ux, uy, 10)
         cv.text(vx, y, vt, c, height=h)
         cv.clip((x, y, vx - x - 4 - aw * 2, h))
         cv.text(x, y, self.label, c, height=h)
         cv.clip(None)
+
+
+class IpEdit(Edit):
+    """IPv4 address with prefix length, as text: "192.168.1.3/24".
+
+    Push to edit: turning changes the active field (marked with arrows), a push
+    moves to the next field, the push on the last field writes the address.
+    Long push (or back) cancels.
+
+        IpEdit("SYS:net:ip")                                 # string PV
+        IpEdit(FuncSource(get_ip, set_ip), "IP address")     # python functions
+        IpEdit(FuncSource(get_gw, set_gw), "Gateway", prefix=False)
+        IpEdit(..., rbv_pv=current_ip, enabled=lambda: not dhcp.get())  # DHCP: shows the leased address
+
+    No dotted underline: it makes the address hard to read.
+    """
+
+    ACCEL = ((25, 10),)  # fields up to 255: x10 is enough
+
+    def __init__(self, src, label=None, prefix=True, goto=None, desc=None, use_rbv=False, rbv_pv=None, enabled=None):
+        super().__init__(src, label=label, goto=goto, desc=desc, use_rbv=use_rbv, rbv_pv=rbv_pv, enabled=enabled)
+        self.prefix = prefix
+        self.field = 0  # index of the field being edited
+
+    def maxima(self):
+        """the largest value of each field"""
+        return [255] * 4 + ([32] if self.prefix else [])
+
+    def parse(self, text):
+        """Address text "a.b.c.d/p" -> [a, b, c, d, p] (p only with prefix,
+        missing: 32). None if the text is no address."""
+        addr, _, p = str(text).strip().partition("/")
+        parts = addr.split(".")
+        try:
+            fields = [int(s) for s in parts] + ([int(p) if p else 32] if self.prefix else [])
+        except ValueError:
+            return None
+        if len(parts) != 4 or not all(0 <= f <= m for f, m in zip(fields, self.maxima(), strict=True)):
+            return None
+        return fields
+
+    def format(self, fields):
+        """[a, b, c, d, p] -> "a.b.c.d/p" """
+        text = ".".join(str(f) for f in fields[:4])
+        return f"{text}/{fields[4]}" if self.prefix else text
+
+    def activate(self, gui):
+        value = self.out.get()
+        if value is None:  # no value yet (e.g. not connected)
+            return False
+        self.edit_value = self.parse(value) or [0, 0, 0, 0] + ([24] if self.prefix else [])
+        self.field = 0
+        self._t_last = 0.0
+        return True
+
+    def adjust(self, steps):
+        f = self.field
+        v = self.edit_value[f] + steps * self._multiplier(steps)
+        self.edit_value[f] = max(0, min(self.maxima()[f], v))
+
+    def commit(self):
+        if self.field < len(self.edit_value) - 1:  # next field
+            self.field += 1
+            self._t_last = 0.0
+            return True
+        self.field = 0
+        self.edit_value = self.format(self.edit_value)
+        return super().commit()  # writes it
+
+    def cancel(self):
+        super().cancel()
+        self.field = 0
+
+    def draw(self, cv, x, y, w, h, selected, editing):
+        if not editing:
+            return Value.draw(self, cv, x, y, w, h, selected, editing)  # no underline
+        c = self.fg(selected)
+        aw = cv.icon_width("caret_left") + 4  # room for an arrow: 2 px to the digits (as in Edit), 2 to the dots
+        texts = [str(f) for f in self.edit_value]
+        seps = [".", ".", "."] + (["/"] if self.prefix else [])
+        total = sum(cv.text_width(t) for t in texts + seps) + 2 * aw
+        px = x + w - total
+        cv.clip((x, y, px - x - 4, h))
+        cv.text(x, y, self.label, c, height=h)
+        cv.clip(None)
+        for i, t in enumerate(texts):
+            if i == self.field:  # arrows around the active field only
+                cv.icon(px + 2, y, "caret_left", c, height=h)
+                px += aw
+            px += cv.text(px, y, t, c, height=h)
+            if i == self.field:
+                cv.icon(px + 2, y, "caret_right", c, height=h)
+                px += aw
+            if i < len(seps):
+                px += cv.text(px, y, seps[i], c, height=h)
 
 
 class Status(SourceItem):
@@ -351,8 +470,10 @@ class Status(SourceItem):
             also clears the sticky latch.
     """
 
-    def __init__(self, src, label=None, ok=None, sticky=False, texts=("OK", "FAIL", "WARN"), goto=None, desc=None):
-        super().__init__(src, goto, label=label, desc=desc)
+    def __init__(
+        self, src, label=None, ok=None, sticky=False, texts=("OK", "FAIL", "WARN"), goto=None, desc=None, enabled=None
+    ):
+        super().__init__(src, goto, enabled, label=label, desc=desc)
         self.ok_func = ok or bool
         self.sticky = sticky
         self.latched = False
@@ -417,9 +538,18 @@ class Permit(SourceItem):
     SIZE = 8  # px, diameter of the circle / side of the square
 
     def __init__(
-        self, src, label, latched=None, reset=None, software_latch=False, goto=None, output_pv=None, desc=None
+        self,
+        src,
+        label,
+        latched=None,
+        reset=None,
+        software_latch=False,
+        goto=None,
+        output_pv=None,
+        desc=None,
+        enabled=None,
     ):
-        super().__init__(src, goto, label=label, desc=desc)
+        super().__init__(src, goto, enabled, label=label, desc=desc)
         self.software_latch = software_latch
         self.latched_src = source(latched) if latched is not None and not software_latch else None
         self.has_latch = software_latch or self.latched_src is not None
@@ -470,7 +600,7 @@ class Permit(SourceItem):
             cv.rect(sx, cy - r, s, s, c, fill=False)
             if self.latched():
                 cv.rect(sx + 2, cy - r + 2, s - 4, s - 4, c)
-        if self.selectable:  # dotted underline under the rightmost indicator
+        if self.selectable and self.enabled:  # dotted underline under the rightmost indicator
             for ux in range(sx - 1, x + w + 1, 2):
                 cv.hline(ux, ux, y + h - 2, 10)
         cv.clip((x, y, ccx - s // 2 - 4 - x, h))
@@ -489,13 +619,13 @@ class Check(SourceItem):
         Check("LLRF:LOOP", rbv_pv="LLRF:LOOP_MON")  # other names
     """
 
-    def __init__(self, src, label=None, toggle=False, goto=None, desc=None, use_rbv=False, rbv_pv=None):
+    def __init__(self, src, label=None, toggle=False, goto=None, desc=None, use_rbv=False, rbv_pv=None, enabled=None):
         rbv_pv = _rbv(src, rbv_pv, use_rbv)
         if rbv_pv is None:  # shows and writes src
-            super().__init__(src, goto, label=label, desc=desc)
+            super().__init__(src, goto, enabled, label=label, desc=desc)
             self.out = self.src
         else:  # shows the read-back, writes src
-            super().__init__(rbv_pv, goto, label=label, desc=desc)
+            super().__init__(rbv_pv, goto, enabled, label=label, desc=desc)
             self.out = source(src)
         self.toggle = toggle or rbv_pv is not None
 
@@ -522,8 +652,8 @@ class Check(SourceItem):
 class Action(Item):
     """Button. confirm: question string (or True) to ask before running func."""
 
-    def __init__(self, label, func, confirm=None, desc=""):
-        super().__init__(label, desc=desc)
+    def __init__(self, label, func, confirm=None, desc="", enabled=None):
+        super().__init__(label, desc=desc, enabled=enabled)
         self.func = func
         self.confirm = confirm
 

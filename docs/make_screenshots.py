@@ -32,7 +32,7 @@ os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 import pygame  # noqa: E402
 
 import py_ui_board  # noqa: E402
-from py_ui_board import EV, Edit, FakeRecord, Gui, Item, Menu, Screen, pv  # noqa: E402
+from py_ui_board import EV, Edit, FakeRecord, Gui, IpEdit, Item, Menu, Screen, pv  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 README = ROOT / "README.md"
@@ -70,6 +70,40 @@ def mock_pvs():
     MockPV(4.1 * 2**30, name=P + "ioc:MEM_FREE", DESC="Free Memory", EGU="byte")
     MockPV(7.6 * 2**30, name=P + "ioc:MEM_MAX", DESC="Maximum Memory", EGU="byte")
     MockPV(0, name=P + "ioc:SYSRESET", DESC="IOC Restart")
+
+
+class MockNet:
+    """`net` in the README examples: the network functions of an application"""
+
+    def __init__(self):
+        self.dhcp, self.ip, self.gw = 0, "192.168.1.3/24", "192.168.1.1"
+
+    def link(self, iface):
+        return True
+
+    def get_dhcp(self):
+        return self.dhcp
+
+    def set_dhcp(self, v):
+        self.dhcp = v
+
+    def get_ip(self):
+        return self.ip
+
+    def set_ip(self, v):
+        self.ip = v
+
+    def get_gw(self):
+        return self.gw
+
+    def set_gw(self, v):
+        self.gw = v
+
+    def current_ip(self):
+        return "10.0.4.17/22" if self.dhcp else self.ip
+
+    def apply(self):
+        pass
 
 
 class Board:
@@ -114,6 +148,7 @@ def run(code):
     """Run an example. Returns (the Screen it gives or None, [the Items it gives])"""
     ns = {name: getattr(py_ui_board, name) for name in py_ui_board.__all__}  # from py_ui_board import *
     ns["log"] = logging.getLogger("example")
+    ns["net"] = MockNet()
     rows, screen = [], None
     for node in ast.parse(code).body:
         if isinstance(node, ast.Expr):
@@ -168,9 +203,9 @@ def screenshot(opts, code):
 def main(check=False):
     """Run all README examples, save their screenshots (unless check).
     Returns the screenshot names."""
-    saved = Menu.CLOCK_FMT, Edit.ACCEL
+    saved = Menu.CLOCK_FMT, Edit.ACCEL, IpEdit.ACCEL
     Menu.CLOCK_FMT = "2026-12-20 09:41"  # fixed: the screenshots don't change with the time
-    Edit.ACCEL = ()  # the inputs come one per frame: that would be fast turning
+    Edit.ACCEL = IpEdit.ACCEL = ()  # the inputs come one per frame: that would be fast turning
     try:
         names = []
         for opts, code in examples(README.read_text()):
@@ -183,7 +218,7 @@ def main(check=False):
                 pygame.image.save(img, IMG_DIR / f"{name}.png")
         return names
     finally:
-        Menu.CLOCK_FMT, Edit.ACCEL = saved
+        Menu.CLOCK_FMT, Edit.ACCEL, IpEdit.ACCEL = saved
         pv._reset()
 
 
