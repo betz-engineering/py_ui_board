@@ -116,7 +116,7 @@ The screenshots are made from the examples by `docs/make_screenshots.py`.
 | [`Bar(src, lo=..., hi=..., fmt=...)`](#bar) | label + bar filled from `lo` to the value, the value in the bar |
 | [`Edit(src, step=..., use_rbv=False, rbv_pv=...)`](#edit) | editable number or enum |
 | [`IpEdit(src, label, prefix=True, ...)`](#ipedit) | editable IPv4 address `192.168.1.3/24` |
-| [`Status(src, label, ok=..., sticky=...)`](#status) | OK / FAIL / WARN indicator |
+| [`Status(src, label, states=...)`](#status) | state text with icon, e.g. OK / FAIL |
 | [`Permit(src, label, latched=..., ...)`](#permit) | interlock permit, instantaneous and latched |
 | [`Check(src, toggle=False, use_rbv=False, rbv_pv=...)`](#check) | check box |
 | [`Action(label, func, confirm=...)`](#action) | button, optionally with a yes / no question |
@@ -136,11 +136,16 @@ Value("LLRF:ioc:MEM_FREE", fmt=fmt_bytes)
 ### Text
 An arbitrary dynamic string returned from a python function.
 
+Icons: a [Font Awesome](https://fontawesome.com/search?ic=free&s=solid) code point as the first character of a
+string is drawn as icon. This works almost everywhere: labels, values, states, menu titles.
+`Menu(..., icon_column=True)` lines up labels with and without icon.
+
 <!-- screenshot: text -->
 ```python
 Text("IP address", lambda: "192.168.1.42")
 Text("Firmware", lambda: "v1.4.2-g1a2b3c4")
 Text("Uptime", lambda: "3 days 04:12")
+Text("\uf0e7 Power", lambda: "\uf00c on")
 ```
 ![Text](docs/img/text.png)
 
@@ -178,7 +183,7 @@ A push moves to the next field, the last one writes. `prefix=False`: no `/24`.
 <!-- screenshot: ipedit width=252 inputs="cw cw push push cw" -->
 ```python
 dhcp = FuncSource(net.get_dhcp, net.set_dhcp)
-Status(lambda: net.link("eth0"), "eth0", texts=("UP", "NO CABLE", "DOWN"))
+Status(net.link_state, "eth0", states=["\uf00d DOWN", "\uf00d NO CABLE", "\uf071 NO IP", "\uf00c UP"])
 Check(dhcp, "DHCP", toggle=True)
 IpEdit(FuncSource(net.get_ip, net.set_ip), "IP address", rbv_pv=net.current_ip, enabled=lambda: not dhcp.get())
 IpEdit(FuncSource(net.get_gw, net.set_gw), "Gateway", prefix=False, enabled=lambda: not dhcp.get())
@@ -188,14 +193,15 @@ IpEdit(FuncSource(net.get_gw, net.set_gw), "Gateway", prefix=False, enabled=lamb
 ### Status
 A status indicator for error, warning, OK state.
 
-`ok=`: value → `True` / `False` / `None` (OK / FAIL / WARN). `sticky=True` latches a FAIL (WARN, `*`) until pushed.
+`states=`: list (index = value), dict or function value → text. Default: `"\uf00c OK"` if true, else
+`"\uf00d FAIL"` (icons: see [Text](#text)).
 
 <!-- screenshot: status -->
 ```python
 Status("LLRF:ref_ok")
-Status("LLRF:pll_lock", sticky=True)
-Status("LLRF:psu", ok=lambda v: [False, True, None][v])
-Status(lambda: True, "IOC")
+Status("LLRF:pll_lock")
+Status("LLRF:psu", states=["\uf00d FAULT", "\uf00c OK", "\uf071 DEGRADED"])
+Status(net.link_state, "eth0", states=["\uf00d DOWN", "\uf00d NO CABLE", "\uf071 NO IP", "\uf00c UP"])
 ```
 ![Status](docs/img/status.png)
 
@@ -238,7 +244,7 @@ Action("Reboot IOC", lambda: reset.set(1), confirm="Reboot the IOC?")
 ## Menus
 The framework holding the `Items` together.
 
-`Menu(title, items, columns=1, back=True, cursor_timeout=None)`
+`Menu(title, items, columns=1, back=True, cursor_timeout=None, icon_column=False)`
 
 * **Title bar:** the title, and on the right the help text of the selected row (`desc=`, else the PV's DESC).
   Without a help text, or while the cursor is hidden (`cursor_timeout=N`: after N s without input), the date and
@@ -256,7 +262,7 @@ llrf = Menu("LLRF", [Edit("LLRF:amp"), Edit("LLRF:phs", use_rbv=True)])
 Menu("RF Station", [
     Separator("Clocks"),
     Status("LLRF:ref_ok"),
-    Status("LLRF:pll_lock", sticky=True),
+    Status("LLRF:pll_lock"),
     ColumnBreak(),
     Separator("RF"),
     Value("LLRF:amp:RBV", label="Amp", desc="RF amplitude readback", goto=llrf),

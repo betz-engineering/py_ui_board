@@ -14,7 +14,7 @@ import time
 
 from .drivers.ui_board_base import EV, UiBoardBase
 from .gfx import Canvas, H, W
-from .items import Back, ColumnBreak, Item, Link, Status
+from .items import Back, ColumnBreak, Item, Link
 
 log = logging.getLogger(__name__)
 
@@ -74,13 +74,17 @@ class Menu(Screen):
 
     The title bar shows the help text (desc) of the selected row on the right.
 
+    icon_column=True: the labels start after a column for icons (a Font
+    Awesome code point as first character of the label, Action's and Back's
+    icons), so labels with and without icon line up.
+
     With cursor_timeout (s) the cursor is hidden after that time without
     input and when the menu is entered; the first turn or push then only
     shows it again. While it is hidden (or the selected row has no help
     text), the title bar shows the date and time (CLOCK_FMT). Typical home screen:
 
     Menu("RF Station", [
-        Status("Clocks", clocks_ok, goto=clocks_menu),
+        Status(clocks_ok, "Clocks", goto=clocks_menu),
         Value(amp_rb, goto=llrf_menu),
         main_menu,
     ], columns=2, back=False, cursor_timeout=5)
@@ -89,6 +93,7 @@ class Menu(Screen):
     ROW_H = 13
     COL_GAP = 5  # px between columns (the divider line is in the middle)
     CURSOR_RADIUS = 3  # corner radius of the cursor outline
+    ICON_SLOT = 15  # px, icon column of the labels with icon_column=True (icons up to 12 px + gap)
     PAGE_DOT = 8  # px per page dot in the title bar (dot + spacing)
     CLOCK_FMT = "%Y-%m-%d %H:%M:%S"  # title bar clock (time.strftime)
 
@@ -99,8 +104,10 @@ class Menu(Screen):
         columns=1,
         back=True,
         cursor_timeout=None,
+        icon_column=False,
     ):
         self.title = title
+        self.icon_column = icon_column  # labels start after a column for icons, so they line up
         self.items = [Link(i) if isinstance(i, Screen) else i for i in items]
         for i in self.items:
             if not isinstance(i, Item):
@@ -241,6 +248,7 @@ class Menu(Screen):
         if selected:  # cursor: always an outline, the row is never inverted
             cv.rect(x, y, w, self.ROW_H, 15, fill=False, radius=self.CURSOR_RADIUS)
         cv.clip((x, y, w, self.ROW_H))
+        item.icon_slot = self.ICON_SLOT if self.icon_column else 0
         item.draw(cv, x + 2, y, w - 4, self.ROW_H, selected, selected and self.editing)
         cv.clip(None)
 
@@ -317,7 +325,7 @@ class Gui:
     # or call gui.tick() regularly from your own loop / thread
 
     leds: optional function gui -> (leda, ledb), called every tick.
-          Default: the worst Status on the home screen (green / orange / red).
+          None: the LEDs are left alone.
 
     fps: maximum frames per second
 
@@ -335,7 +343,7 @@ class Gui:
         self.stack = [home]
         self.idle_timeout = idle_timeout
         self.period = 1 / fps
-        self.leds = leds if leds is not None else self.default_leds
+        self.leds = leds
         self.invert_timeout = invert_timeout
         self._last_inversion = time.monotonic()
         self._is_inverted = False
@@ -410,8 +418,8 @@ class Gui:
         if fb != self._last_fb:  # only send changed frames
             self.board.send_fb_image(fb)
             self._last_fb = fb
-        leds = self.leds(self)
-        if leds != self._last_leds:
+        leds = self.leds(self) if self.leds else None
+        if leds is not None and leds != self._last_leds:
             self.board.set_led(*leds)
             self._last_leds = leds
 
@@ -429,9 +437,3 @@ class Gui:
             t0 = time.monotonic()
             self.tick()
             await asyncio.sleep(max(0.0, self.period - (time.monotonic() - t0)))
-
-    @staticmethod
-    def default_leds(gui):
-        states = [i.state() for i in getattr(gui.home, "items", []) if isinstance(i, Status)]
-        c = 1 if False in states else 3 if None in states else 2  # red / orange / green
-        return (c, c)

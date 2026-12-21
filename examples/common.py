@@ -58,8 +58,8 @@ class Network:
     def __init__(self):
         self.dhcp, self.ip, self.gw = 0, "192.168.1.3/24", "192.168.1.1"
 
-    def link(self):
-        return True
+    def link_state(self):
+        return 3  # down / no cable / no IP / up
 
     def current_ip(self):
         return "10.0.4.17/22" if self.dhcp else self.ip
@@ -80,14 +80,18 @@ def build():
     dhcp = FuncSource(lambda: net.dhcp, lambda v: setattr(net, "dhcp", v))
     static = lambda: not net.dhcp  # noqa: E731
 
-    # one menu per item type
+    # one menu per item type. A Font Awesome code point as first character is drawn as icon
     values = Menu(
         "Value", [Value(v) for v in VOLTS] + [Value(P + "clk:glitches"), Value(P + "ioc:heartbeat")], columns=2
     )
-    texts = Menu("Text", [Text("IP", get_ip), Text("Host", socket.gethostname), Text("Uptime", uptime)])
-    bars = Menu("Bar", [Bar(P + "llrf:amp:RBV", hi=5)] + [Bar(f, hi=6000) for f in FANS])
+    texts = Menu(
+        "\uf031 Text",
+        [Text("\uf6ff IP", get_ip), Text("\uf233 Host", socket.gethostname), Text("\uf017 Uptime", uptime)],
+        icon_column=True,
+    )
+    bars = Menu("\uf080 Bar", [Bar(P + "llrf:amp:RBV", hi=5)] + [Bar(f, hi=6000) for f in FANS])
     edits = Menu(
-        "Edit",
+        "\uf304 Edit",
         [
             Edit(P + "llrf:amp", use_rbv=True),
             Edit(P + "llrf:phs", use_rbv=True),
@@ -101,7 +105,7 @@ def build():
     network = Menu(
         "IpEdit",
         [
-            Status(net.link, "eth0", texts=("UP", "NO CABLE", "DOWN")),
+            Status(net.link_state, "eth0", states=["\uf00d DOWN", "\uf00d NO CABLE", "\uf071 NO IP", "\uf00c UP"]),
             Check(dhcp, "DHCP", toggle=True),
             IpEdit(
                 FuncSource(lambda: net.ip, lambda v: setattr(net, "ip", v)),
@@ -122,18 +126,19 @@ def build():
         columns=2,
     )
     status = Menu(
-        "Status",
+        "\uf058 Status",
         [
-            Status(P + "clk:ref_ok"),
-            Status(P + "clk:pll_lock", sticky=True),
-            Status(P + "clk:adc_ok"),
+            Status(P + "clk:pll_lock", "CLK104", states=["\uf3c1 UNLOCKED", "\uf023 LOCKED"]),
+            Status(P + "clk:mrf_ok", states=["\uf127 DOWN", "\uf0c1 UP"]),
             Status(P + "clk:mts_ok"),
-            Status(P + "clk:mrf_ok"),
-            Status(P + "hw:psu", ok=lambda v: v == 1),
+            Status(P + "hw:psu", states=["\uf00d FAULT", "\uf00c OK", "\uf071 DEGRADED", "\uf254 STARTUP"]),
+            Status(P + "hw:fan1", states=lambda rpm: "\uf00c OK" if rpm > 4150 else "\uf071 SLOW"),
+            Status(P + "ioc:heartbeat", states=lambda n: "\uf004" if n % 4 < 2 else ""),  # blinks
         ],
+        columns=2,
     )
     permits = Menu(
-        "Permit",
+        "\uf3ed Permit",
         [
             Permit(P + "ilk:slow", "Slow permit", software_latch=True),
             Permit(P + "ilk:fast", "Fast permit", latched=P + "ilk:fast_latch", output_pv=P + "ilk:fast_reset"),
@@ -142,13 +147,12 @@ def build():
     )
     checks = Menu("Check", [Check(P + "ilk:test_toggle", toggle=True), Check(P + "clk:pll_lock")])
     actions = Menu(
-        "Action",
+        "\uf04b Action",
         [
             Action("Fire trigger", lambda: log.info("manual trigger")),
             Action("Reset interlocks", lambda: ilk_reset.set(1), confirm="Reset all latched interlocks?"),
         ],
     )
-    widgets = Menu("Widgets", [], columns=2)
 
     return Menu(
         "py_ui_board Demo",
@@ -162,15 +166,41 @@ def build():
             permits,
             checks,
             actions,
-            LogView("Log"),
+            LogView("\uf03a Log"),
         ],
-        columns=2,
+        columns=3,
         back=False,
         cursor_timeout=5,
+        icon_column=True,
     )
 
 
 # --------------------------------------------------------- simulated process
+def flaky(get, put, name, p_lost, p_back, what):
+    """a signal (0 / 1) which drops out now and then, and comes back"""
+    if get(name) and random.random() < p_lost:
+        put(name, 0)
+        log.error("%s lost", what)
+    elif not get(name) and random.random() < p_back:
+        put(name, 1)
+        log.warning("%s back", what)
+
+
+def psu(get, put):
+    """power supply: OK -> DEGRADED -> OK or FAULT -> STARTUP -> OK"""
+    FAULT, OK, DEGRADED, STARTUP = range(4)
+    state, r = get(P + "hw:psu"), random.random()
+    new = {
+        OK: DEGRADED if r < 0.01 else OK,
+        DEGRADED: OK if r < 0.05 else FAULT if r < 0.07 else DEGRADED,
+        FAULT: STARTUP if r < 0.1 else FAULT,
+        STARTUP: OK if r < 0.2 else STARTUP,
+    }.get(state, OK)
+    if new != state:
+        put(P + "hw:psu", new)
+        log.log(logging.ERROR if new == FAULT else logging.INFO, "PSU %s", ["fault", "ok", "degraded", "starting"][new])
+
+
 def simulate(get, put):
     """Animate the demo PVs, forever (run it in a thread). get(name) and
     put(name, value) access the records: FakeRecords or softioc records."""
@@ -183,12 +213,10 @@ def simulate(get, put):
         for f in FANS:
             put(f, int(4200 + 100 * math.sin(time.time() / 7) + random.randint(-20, 20)))
         put(P + "ioc:heartbeat", get(P + "ioc:heartbeat") + 1)
-        if random.random() < 0.01:
-            put(P + "clk:pll_lock", 0)
-            log.error("CLK104 PLL lost lock")
-        elif not get(P + "clk:pll_lock") and random.random() < 0.2:
-            put(P + "clk:pll_lock", 1)
-            log.warning("CLK104 PLL relocked")
+        flaky(get, put, P + "clk:pll_lock", 0.01, 0.2, "CLK104 PLL lock")
+        flaky(get, put, P + "clk:mrf_ok", 0.005, 0.05, "MRF link")
+        flaky(get, put, P + "clk:mts_ok", 0.003, 0.3, "MTS sync")
+        psu(get, put)
         if random.random() < 0.02:
             log.info("pulse counter at %d", get(P + "ioc:heartbeat"))
         # short interlock trips: the instantaneous permit recovers, the latch stays

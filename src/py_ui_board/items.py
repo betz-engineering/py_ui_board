@@ -44,10 +44,22 @@ class Item:
     def clickable(self):
         return (self.selectable or self.goto is not None) and self.enabled
 
+    icon_slot = 0  # px, set by Menu(icon_column=True): labels start after an icon column
+
     def draw(self, cv, x, y, w, h, selected, editing):
         """Draw the row. selected: the cursor is on this row (Menu draws the
         outline), editing: the row is being edited."""
-        cv.text(x, y, self.label, self.fg(selected), height=h)
+        self.draw_label(cv, x, y, h, self.fg(selected))
+
+    def draw_label(self, cv, x, y, h, c, icon=None):
+        """The label at the left of the row. icon: a fixed icon in front of it
+        (e.g. Action's), else an icon at the start of the label."""
+        if icon and not self.icon_slot:
+            x += cv.icon(x, y, icon, c, height=h) + 4
+        elif icon:
+            cv.icon(x, y, icon, c, align="center", width=self.icon_slot - 3, height=h)
+            return cv.text(x + self.icon_slot, y, self.label, c, height=h)
+        return cv.text(x, y, self.label, c, height=h, icon_slot=self.icon_slot)
 
     def fg(self, selected):
         """text colour (rows are not inverted by the cursor), dimmed if disabled"""
@@ -159,7 +171,7 @@ class Value(SourceItem):
         vt = self.value_text()
         vw = cv.text(x, y, vt, c, align="right", width=w, height=h)
         cv.clip((x, y, w - vw - 4, h))
-        cv.text(x, y, self.label, c, height=h)
+        self.draw_label(cv, x, y, h, c)
         cv.clip(None)
 
 
@@ -227,7 +239,7 @@ class Bar(Value):
         bw = int(w * self.BAR_W) - 1
         bx = x + w - bw - 1  # 1 px off the right edge: room for the cursor
         cv.clip((x, y, bx - x - 4, h))
-        cv.text(x, y, self.label, c, height=h)
+        self.draw_label(cv, x, y, h, c)
         cv.clip(None)
         cv.text(bx, y, self.value_text(), c, align="center", width=bw, height=h, font=cv.small)
         f = self.fraction()
@@ -361,7 +373,7 @@ class Edit(Value):
                     cv.hline(ux, ux, uy, 10)
         cv.text(vx, y, vt, c, height=h)
         cv.clip((x, y, vx - x - 4 - aw * 2, h))
-        cv.text(x, y, self.label, c, height=h)
+        self.draw_label(cv, x, y, h, c)
         cv.clip(None)
 
 
@@ -446,7 +458,7 @@ class IpEdit(Edit):
         total = sum(cv.text_width(t) for t in texts + seps) + 2 * aw
         px = x + w - total
         cv.clip((x, y, px - x - 4, h))
-        cv.text(x, y, self.label, c, height=h)
+        self.draw_label(cv, x, y, h, c)
         cv.clip(None)
         for i, t in enumerate(texts):
             if i == self.field:  # arrows around the active field only
@@ -460,58 +472,51 @@ class IpEdit(Edit):
                 px += cv.text(px, y, seps[i], c, height=h)
 
 
-class Status(SourceItem):
-    """Label plus OK / FAIL indicator.
+def _ok_fail(value):
+    return "\uf00c OK" if value else "\uf00d FAIL"
 
-    ok:    function value -> True (good) / False (bad) / None (warning).
-           Default: bool(value).
-    sticky: remember a bad state until the user clicks the row.
-    goto:   screen to open on a push (e.g. the details menu); a push then
-            also clears the sticky latch.
+
+class Status(SourceItem):
+    """Label plus a state text, e.g. "\\uf00c OK". A Font Awesome code point as
+    first character is drawn as icon (\\uf00c check, \\uf00d cross, \\uf071 warning).
+
+    states: list (index = value), dict (value -> text) or function value -> text.
+            Default: "\\uf00c OK" if the value is true, else "\\uf00d FAIL".
+    A value which states doesn't cover is shown as it is, no value as ---.
+
+        Status("LLRF:ref_ok")
+        Status("LLRF:psu", states=["\\uf00d FAULT", "\\uf00c OK", "\\uf071 DEGRADED"])
     """
 
-    def __init__(
-        self, src, label=None, ok=None, sticky=False, texts=("OK", "FAIL", "WARN"), goto=None, desc=None, enabled=None
-    ):
+    selectable = False  # a push only does goto
+
+    def __init__(self, src, label=None, states=None, goto=None, desc=None, enabled=None):
         super().__init__(src, goto, enabled, label=label, desc=desc)
-        self.ok_func = ok or bool
-        self.sticky = sticky
-        self.latched = False
-        self.texts = texts
-        self.selectable = sticky
+        self.states = _ok_fail if states is None else states
 
     def state(self):
-        """True / False / None (warning), including the sticky latch"""
+        """the text shown for the current value"""
+        v = self.src.get()
+        if v is None:
+            return "---"
+        s = self.states
         try:
-            s = self.ok_func(self.src.get())
-        except Exception:
-            s = False
-        if s is False:
-            self.latched = True
-        if self.sticky and self.latched and s is True:
-            return None
-        return s
-
-    def activate(self, gui):
-        self.latched = False
-        return False
+            if callable(s):
+                return s(v)
+            if isinstance(s, dict):
+                return s[v]
+            i = int(v)
+            if 0 <= i < len(s):
+                return s[i]
+        except Exception:  # e.g. not in the dict, or a failing function: show the value
+            pass
+        return str(v)
 
     def draw(self, cv, x, y, w, h, selected, editing):
         c = self.fg(selected)
-        s = self.state()
-        txt = {True: self.texts[0], False: self.texts[1], None: self.texts[2]}[s]
-        icon = {True: "ok", False: "fail", None: "warn"}[s]
-        iw = cv.icon_width(icon)
-        tw = cv.text_width(txt, cv.bold) + iw + 3
-        if s is True:
-            cv.icon(x + w - tw, y, icon, c, height=h)
-            cv.text(x + w - tw + iw + 3, y, txt, c, font=cv.font, height=h)
-        else:  # draw bad states inverted, so they stand out
-            cv.rect(x + w - tw - 4, y, tw + 4, h, c)
-            cv.icon(x + w - tw - 2, y, icon, 15 - c, height=h)
-            cv.text(x + w - tw + iw + 1, y, txt, 15 - c, font=cv.bold, height=h)
-        cv.clip((x, y, w - tw - 6, h))
-        cv.text(x, y, self.label + (" *" if self.sticky and self.latched else ""), c, height=h)
+        tw = cv.text(x, y, self.state(), c, align="right", width=w, height=h)
+        cv.clip((x, y, w - tw - 4, h))
+        self.draw_label(cv, x, y, h, c)
         cv.clip(None)
 
 
@@ -604,7 +609,7 @@ class Permit(SourceItem):
             for ux in range(sx - 1, x + w + 1, 2):
                 cv.hline(ux, ux, y + h - 2, 10)
         cv.clip((x, y, ccx - s // 2 - 4 - x, h))
-        cv.text(x, y, self.label, c, height=h)
+        self.draw_label(cv, x, y, h, c)
         cv.clip(None)
 
 
@@ -646,7 +651,7 @@ class Check(SourceItem):
         else:  # the solid font has no empty box
             bw = cv.icon_width("box_checked")
             cv.rect(x + w - bw, y + (h - bw + 1) // 2, bw, bw, c, fill=False, radius=2)
-        cv.text(x, y, self.label, c, height=h)
+        self.draw_label(cv, x, y, h, c)
 
 
 class Action(Item):
@@ -668,8 +673,7 @@ class Action(Item):
         return False
 
     def draw(self, cv, x, y, w, h, selected, editing):
-        iw = cv.icon(x, y, "play", self.fg(selected), height=h)
-        cv.text(x + iw + 4, y, self.label, self.fg(selected), height=h)
+        self.draw_label(cv, x, y, h, self.fg(selected), icon="play")
 
 
 class Link(Item):
@@ -685,7 +689,7 @@ class Link(Item):
 
     def draw(self, cv, x, y, w, h, selected, editing):
         c = self.fg(selected)
-        cv.text(x, y, self.label, c, height=h)
+        self.draw_label(cv, x, y, h, c)
         cv.icon(x, y, "right", c, align="right", width=w, height=h)
 
 
@@ -700,5 +704,4 @@ class Back(Item):
         return False
 
     def draw(self, cv, x, y, w, h, selected, editing):
-        iw = cv.icon(x, y, "left", self.fg(selected), height=h)
-        cv.text(x + iw + 4, y, self.label, self.fg(selected), height=h)
+        self.draw_label(cv, x, y, h, self.fg(selected), icon="left")

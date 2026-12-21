@@ -94,7 +94,7 @@ def test_ca_metadata(ca):
 def test_ca_enum_and_limits(ca):
     st, chk = Status("CA:OK"), Check("CA:LOOP", use_rbv=True)
     connect_record("CA:OK", 1, "", "bi", enum_strs=("FAIL", "OK"))
-    assert (st.label, st.src.text(), st.state(), st.src.writable) == ("CA:OK", "OK", True, False)  # no DESC: name
+    assert (st.label, st.src.text(), st.state(), st.src.writable) == ("CA:OK", "OK", "\uf00c OK", False)  # no DESC
     connect_record("CA:LOOP:RBV", 0, "Loop", "bi", enum_strs=("Open", "Closed"))
     assert not chk.selectable  # output not connected yet
     connect_record("CA:LOOP", 0, "Loop SP", "bo", write_access=False)

@@ -78,8 +78,8 @@ class MockNet:
     def __init__(self):
         self.dhcp, self.ip, self.gw = 0, "192.168.1.3/24", "192.168.1.1"
 
-    def link(self, iface):
-        return True
+    def link_state(self):
+        return 3  # down / no cable / no IP / up
 
     def get_dhcp(self):
         return self.dhcp

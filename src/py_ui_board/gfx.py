@@ -67,7 +67,7 @@ class Canvas:
         self.mono = load_font("PixeloidMono.otf", 9)
         self.small = load_font("lemon.bdf", 10)  # for log window
 
-        self.icons = load_font("FontAwesome7Free-Solid-900.otf", 9)  # antialiased
+        self.icons = load_font("FontAwesome7Free-Solid-900.otf", 10)  # antialiased
 
     # ---------------------------------------------------------------- basics
     def clear(self, c=0):
@@ -143,25 +143,48 @@ class Canvas:
             self.surf.blit(img, (x, y))
 
     # ------------------------------------------------------------------ text
-    def text_width(self, s, font=None):
-        return (font or self.font).size(s)[0] if s else 0
+    @staticmethod
+    def _split_icon(s):
+        """(icon, rest): a first character from Unicode's private use area
+        (Font Awesome icons, e.g. "\\uf00c OK") is drawn with the icon font"""
+        if s and "\ue000" <= s[0] <= "\uf8ff":
+            return s[0], s[1:]
+        return None, s
 
-    def text(self, x, y, s, c=15, font=None, align="left", width=None, height=None):
+    def text_width(self, s, font=None):
+        icon, s = self._split_icon(s)
+        w = (font or self.font).size(s)[0] if s else 0
+        return w + (self.icon_width(icon) if icon else 0)
+
+    def text(self, x, y, s, c=15, font=None, align="left", width=None, height=None, icon_slot=None):
         """Draw text. align: left / right / center within width (or relative to x
         if width is None). If height is given, the capital letters are centred
-        vertically in the box y .. y + height, otherwise y is the top of the font."""
+        vertically in the box y .. y + height, otherwise y is the top of the font.
+        A Font Awesome code point as the first character is drawn as icon.
+        icon_slot (px, left aligned text only): the icon is centred in a column
+        of this width and the text starts after it, with or without icon."""
         if not s:
             return 0
         f = font or self.font
-        w = f.size(s)[0]
-        if height is not None:
-            cap = f.metrics("H")[0][3]  # cap height: top of "H" above the baseline
-            y += (height - cap + 1) // 2 - (f.get_ascent() - cap)
+        icon_box_h = height if height is not None else f.get_height()
+        if icon_slot:
+            icon, s = self._split_icon(s)
+            if icon:
+                self.icon(x, y, icon, c, align="center", width=icon_slot - 3, height=icon_box_h)
+            return icon_slot + self.text(x + icon_slot, y, s.lstrip(" "), c, f, height=height)
+        w = self.text_width(s, f)
         if align == "right":
             x = (x + width if width is not None else x) - w
         elif align == "center":
             x = (x + width // 2 if width is not None else x) - w // 2
-        self.surf.blit(f.render(s, False, grey(c)), (x, y))
+        icon, s = self._split_icon(s)
+        if icon:
+            x += self.icon(x, y, icon, c, height=icon_box_h)
+        if s:
+            if height is not None:
+                cap = f.metrics("H")[0][3]  # cap height: top of "H" above the baseline
+                y += (height - cap + 1) // 2 - (f.get_ascent() - cap)
+            self.surf.blit(f.render(s, False, grey(c)), (x, y))
         return w
 
     def line_height(self, font=None):

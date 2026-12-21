@@ -131,7 +131,7 @@ def test_home_goto():
     assert not g.home.cursor_visible()
 
 
-def test_clamp_and_leds():
+def test_clamp():
     g, b, sp, fired, ok = make()
     wake(g, b)
     run(g, b, CW, EV.ENC_S, CW, EV.ENC_S, EV.ENC_S)
@@ -139,10 +139,20 @@ def test_clamp_and_leds():
         run(g, b, CW)
     run(g, b, EV.ENC_S)
     assert sp.value == 2
-    assert b.leds == (2, 2)
+
+
+def test_leds():
+    """LEDs only from leds=, sent when they change"""
+    g, b, sp, fired, ok = make()
+    run(g, b, 0)
+    assert b.leds is None  # no leds=: not touched
+    sent = []
+    b.set_led = lambda *leds: sent.append(leds)
+    g.leds = lambda gui: (2, 2) if ok.value else (1, 1)
+    run(g, b, 0, 0)
     ok.value = 0
     run(g, b, 0)
-    assert b.leds == (1, 1)
+    assert sent == [(2, 2), (1, 1)]
 
 
 def test_send_only_changes():
@@ -514,6 +524,71 @@ def test_ip_edit(monkeypatch):
 
     assert lit(False) == (252 - 72, False)  # "192.168.1.3/24", no dotted underline
     assert lit(True)[0] >= 252 - 72 - 16  # arrows around one field only (2 x 8 px)
+
+
+def test_status():
+    from py_ui_board import Status
+
+    ok = FakeRecord(1)
+    s = Status(ok, "Ref")
+    assert s.state() == "\uf00c OK" and not s.clickable  # default; a push only does goto
+    ok.value = 0
+    assert s.state() == "\uf00d FAIL"
+    ok.value = None
+    assert s.state() == "---"
+    assert Status(ok, goto=Menu("Details", [])).clickable
+
+    psu = FakeRecord(2)
+    p = Status(psu, states=["\uf00d FAULT", "\uf00c OK", "\uf071 DEGRADED"])  # list: index = value
+    assert p.state() == "\uf071 DEGRADED"
+    psu.value = 7
+    assert p.state() == "7"  # not covered: the value itself
+    link = FakeRecord("no-ip")
+    assert Status(link, states={"up": "\uf00c UP", "no-ip": "\uf071 NO IP"}).state() == "\uf071 NO IP"
+    link.value = "down"
+    assert Status(link, states={"up": "\uf00c UP"}).state() == "down"
+    assert Status(FakeRecord(0.95), states=lambda v: "high" if v > 0.9 else "low").state() == "high"
+    assert Status(FakeRecord(1), states=lambda v: 1 / 0).state() == "1"  # failing function: the value
+
+
+def test_text_icon():
+    """a Font Awesome code point as first character is drawn with the icon font"""
+    from py_ui_board import Canvas
+
+    cv = Canvas()
+    iw = cv.icon_width("\uf00c")
+    assert cv.text_width("\uf00c OK") == iw + cv.text_width(" OK")
+    assert cv.text_width("OK \uf00c") == cv.font.size("OK \uf00c")[0]  # only the first character
+    w = cv.text(0, 0, "\uf00c OK", align="right", width=100, height=13)
+    lit = [x for x in range(100) for y in range(13) if cv.surf.get_at((x, y))[0]]
+    assert w == iw + cv.text_width(" OK") and min(lit) == 100 - w and max(lit) < 100
+    icon = Canvas()
+    icon.icon(100 - w, 0, "\uf00c", height=13)
+    box = [(x, y) for x in range(100 - w, 100 - w + iw) for y in range(13)]
+    assert all(cv.surf.get_at(p) == icon.surf.get_at(p) for p in box)  # the same as cv.icon()
+
+
+def test_icon_column():
+    """Menu(icon_column=True): labels with and without icon start at the same x"""
+    from py_ui_board import Action, Canvas, Text
+
+    slot = Menu.ICON_SLOT
+    for item, text in (
+        (Text("\uf0e7 Power"), "Power"),
+        (Text("Firmware"), "Firmware"),
+        (Action("Reboot", None), "Reboot"),
+    ):
+        item.icon_slot = slot
+        drawn, plain = Canvas(), Canvas()
+        item.draw(drawn, 0, 0, 200, 13, False, False)
+        plain.text(slot, 0, text, height=13)
+        text_px = [(x, y) for x in range(slot, 200) for y in range(13)]
+        assert all(drawn.surf.get_at(p) == plain.surf.get_at(p) for p in text_px), text  # text right of the column
+
+    rows = [Text("a"), Action("b", None)]
+    for icon_column, expected in ((True, slot), (False, 0)):  # Menu sets the column on its rows
+        Gui(FakeBoard(), Menu("M", rows, icon_column=icon_column)).tick()
+        assert [r.icon_slot for r in rows] == [expected] * 2
 
 
 def test_unit_spacing():
