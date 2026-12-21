@@ -19,9 +19,9 @@ It can be useful for other projects too:
 
 Some example screenshots from the simulator.
 
-![Overview screen with sub-system status](examples/ui0.png)
+![Overview screen with sub-system status](docs/img/ui0.png)
 
-![Viewer for python log messages](examples/ui1.png)
+![Viewer for python log messages](docs/img/ui1.png)
 
 ## Quick start guide
 This needs a linux PC (debian / ubuntu).
@@ -87,7 +87,7 @@ python demo_softioc.py    # in one terminal (or on another machine)
 python demo_ca.py         # in another one
 ```
 
-![demo_mock.py running on ui_board over ui_to_usb](examples/ui_to_usb.jpg)
+![demo_mock.py running on ui_board over ui_to_usb](docs/img/ui_to_usb.jpg)
 
 
 ## Screens
