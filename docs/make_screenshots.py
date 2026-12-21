@@ -165,13 +165,14 @@ def run(code):
 def rows_only(gui, menu, width):
     """Draw only the rows of `menu` (state: cursor, edit mode), `width` px
     wide, without the title bar. Returns the part of the canvas."""
-    cv, n = gui.cv, len(menu.items)
-    if n * Menu.ROW_H > cv.surf.get_height():
-        raise SystemExit(f"{n} rows don't fit into one screenshot")
+    cv, h = gui.cv, Menu.ROW_H
+    rows = max(s.row + s.span for s in menu.layout)
+    if rows * h > cv.surf.get_height():
+        raise SystemExit(f"{rows} rows don't fit into one screenshot")
     cv.clear()
-    for i in range(n):
-        menu._draw_item(cv, i, 0, i * Menu.ROW_H, width)
-    return cv.surf.subsurface((0, 0, width, n * Menu.ROW_H))
+    for i, s in enumerate(menu.layout):
+        menu._draw_item(cv, i, 0, s.row * h, width, s.span * h)
+    return cv.surf.subsurface((0, 0, width, rows * h))
 
 
 def screenshot(opts, code):

@@ -233,13 +233,86 @@ def test_two_column_pages():
     assert m.page == 0
 
 
+def test_row_span():
+    """an item with row_span=2 takes 2 rows: in pages, in the scrolled list, for the cursor"""
+    import pytest
+
+    def menu(n_before, columns=1):
+        tall = Value(FakeRecord(0, "tall"))
+        tall.row_span = 2
+        return Menu("Span", [*(Value(FakeRecord(i, f"r{i}")) for i in range(n_before)), tall], columns=columns), tall
+
+    m, tall = menu(3, columns=2)  # rows 0..2, tall doesn't fit into row 3: next column
+    assert m.layout[3] == (0, 1, 0, 2) and m.layout[4][:3] == (0, 1, 2)  # Back below it
+    m, tall = menu(2, columns=2)
+    assert m.layout[2] == (0, 0, 2, 2) and m.layout[3][:3] == (0, 1, 0)  # fits: rows 2..3
+
+    m, tall = menu(4)  # one column: r0..r3, tall in rows 4..5, Back in 6
+    drawn = {}
+    for it in m.items:
+        it.draw = lambda cv, x, y, w, h, sel, ed, it=it: drawn.__setitem__(it.label, (y, h))
+    g, b, *_ = make()
+    m.sel = 4  # the tall one: scrolled until it's completely on the screen
+    m.draw(g.cv, g)
+    assert m.top_row == 2 and drawn["tall"] == (Menu.TITLE_H + 2 * Menu.ROW_H, 2 * Menu.ROW_H)
+    assert set(drawn) == {"r2", "r3", "tall"}
+    m.sel = 0
+    drawn.clear()
+    m.draw(g.cv, g)  # back up
+    assert m.top_row == 0 and set(drawn) == {"r0", "r1", "r2", "r3"}  # tall doesn't fit completely: not drawn
+
+    big = Value(FakeRecord(0))
+    big.row_span = 5
+    with pytest.raises(ValueError, match="row_span"):
+        _ = Menu("Big", [big]).layout
+
+
+def test_side_column():
+    """Menu(side=[...]): a fixed column on the right, the list scrolls on the left"""
+    import pytest
+
+    from py_ui_board import Help
+    from py_ui_board.gfx import W
+
+    rows = [Value(FakeRecord(i, f"r{i}"), desc=f"help {i}") for i in range(6)]
+    plot = Value(FakeRecord(0, "plot"))
+    m = Menu("Side", rows, side=[plot, Help(row_span=3)], side_width=100)
+    drawn = {}
+    for it in [*m.items, plot]:
+        it.draw = lambda cv, x, y, w, h, sel, ed, it=it: drawn.__setitem__(it.label, (x, w, h))
+    g, b, *_ = make()
+    m.draw(g.cv, g)
+    assert drawn["plot"] == (W - 100, 100, Menu.ROW_H)  # fixed, on the right
+    assert drawn["r0"][0] + drawn["r0"][1] < W - 100  # the list left of it
+    m.handle(g, EV(0), 5)  # scroll down: the side column stays
+    drawn.clear()
+    m.draw(g.cv, g)
+    assert "r0" not in drawn and drawn["plot"] == (W - 100, 100, Menu.ROW_H)
+    assert m.side[1].context is m.items[5] and m.title_info() == ""  # Help: desc of the selection, not in the title
+
+    def help_text(help_item, selected):
+        cv = g.cv
+        cv.clear()
+        help_item.context = selected
+        help_item.draw(cv, 0, 0, 100, 39, False, False)
+        return any(cv.surf.get_at((x, y))[0] for x in range(100) for y in range(39))
+
+    assert help_text(Help(), rows[0]) and not help_text(Help(), Value(FakeRecord(0)))  # no desc: nothing
+    assert Menu("No help", rows, side=[Value(FakeRecord(0))]).title_info() == "help 0"  # desc stays in the title
+
+    with pytest.raises(ValueError, match="columns=1"):
+        Menu("Cols", rows, columns=2, side=[Help()])
+    with pytest.raises(ValueError, match="more than"):
+        Menu("Full", rows, side=[Help(), Value(FakeRecord(0))])
+
+
 def test_column_break():
     from py_ui_board import ColumnBreak
 
     a = [Value(FakeRecord(i, f"a{i}")) for i in range(2)]
     b = [Value(FakeRecord(i, f"b{i}")) for i in range(5)]
     m = Menu("Breaks", [*a, ColumnBreak(), *b], columns=2)
-    s = {it.label: m.slots[i] for i, it in enumerate(m.items) if m.slots[i]}
+    s = {it.label: m.layout[i][:3] for i, it in enumerate(m.items) if m.layout[i]}
     assert s["a0"] == (0, 0, 0) and s["a1"] == (0, 0, 1)  # page, column, row
     assert s["b0"] == (0, 1, 0) and s["b3"] == (0, 1, 3)  # break: next column
     assert s["b4"] == (1, 0, 0) and s["Back"] == (1, 0, 1)  # column full: next page
@@ -368,11 +441,10 @@ def test_logview_scroll_and_level():
 
 def test_wrap_text():
     from py_ui_board import Canvas
-    from py_ui_board.log_view import wrap_text
 
     cv = Canvas()
     msg = "LMX2594_DAC: Changing Reg 0x2c from 0x01 to 0x03. Fix the .tcs! " + "x" * 80
-    lines = wrap_text(cv, msg, 120, cv.small)
+    lines = cv.wrap_text(msg, 120, cv.small)
     assert len(lines) > 2 and all(cv.text_width(s, cv.small) <= 120 for s in lines)
     assert "".join(lines).replace(" ", "") == msg.replace(" ", "")
 

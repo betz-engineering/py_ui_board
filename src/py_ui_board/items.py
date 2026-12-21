@@ -25,6 +25,8 @@ class Item:
 
     selectable = True  # reacts to a push
     focusable = True  # the cursor can stop here
+    row_span = 1  # rows of the Menu it takes; draw() gets h = row_span * Menu.ROW_H
+    context = None  # in the side column of a Menu: its selected row (e.g. for Help)
     DIM = 6  # grey level of a disabled row
 
     goto = None  # Screen to jump to on a push (see Gui.goto)
@@ -103,6 +105,25 @@ class ColumnBreak(Item):
 
     def draw(self, cv, x, y, w, h, selected, editing):
         pass
+
+
+class Help(Item):
+    """For the side column of a Menu (side=[Help()]): the desc of the selected
+    row, word-wrapped. The title bar of such a menu shows no desc."""
+
+    selectable = False
+    focusable = False
+    row_span = 4  # the whole side column
+
+    def __init__(self, row_span=4):
+        super().__init__()
+        self.row_span = row_span
+
+    def draw(self, cv, x, y, w, h, selected, editing):
+        text = self.context.desc if self.context else ""
+        lh = cv.line_height(cv.small)
+        for i, line in enumerate(cv.wrap_text(text, w - 4, cv.small)[: h // lh]):
+            cv.text(x + 2, y + i * lh, line, 12, font=cv.small)
 
 
 class SourceItem(Item):

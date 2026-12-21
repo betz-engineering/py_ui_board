@@ -219,29 +219,6 @@ class LogView(Screen):
             cv.rect(W - 3, by, 3, bh, 12)
 
 
-def wrap_text(cv, text, width, font):
-    """split text into lines no wider than width px (word wrap, long words are broken)"""
-    out = []
-    for para in text.splitlines() or [""]:
-        line = ""
-        for word in para.split(" "):
-            cand = f"{line} {word}" if line else word
-            if cv.text_width(cand, font) <= width:
-                line = cand
-                continue
-            if line:
-                out.append(line)
-            while cv.text_width(word, font) > width:  # break words longer than a line
-                k = len(word)
-                while k > 1 and cv.text_width(word[:k], font) > width:
-                    k -= 1
-                out.append(word[:k])
-                word = word[k:]
-            line = word
-        out.append(line)
-    return out
-
-
 class LogDetail(Screen):
     """Full log entry: level, logger name, date and time in the title, the
     word-wrapped message (plus traceback) below. Turn to scroll; scrolling
@@ -276,7 +253,7 @@ class LogDetail(Screen):
 
     def lines(self, cv):
         if self._lines is None:  # wrapped once, the record does not change
-            self._lines = wrap_text(cv, self.text(), W - 7, cv.small)
+            self._lines = cv.wrap_text(self.text(), W - 7, cv.small)
         return self._lines
 
     @property

@@ -15,6 +15,6 @@ def test_readme_examples():
 
     readme = (ROOT / "README.md").read_text()
     images = set(re.findall(r"\(docs/img/(\w+)\.png\)", readme))
-    assert images == set(names)  # each screenshot is shown in the README
+    assert set(names) <= images  # each screenshot is shown in the README (besides others, made by hand)
     missing = [n for n in names if not (ROOT / "docs" / "img" / f"{n}.png").exists()]
     assert not missing, f"run docs/make_screenshots.py, missing: {missing}"

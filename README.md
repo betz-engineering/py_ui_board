@@ -244,7 +244,7 @@ Action("Reboot IOC", lambda: reset.set(1), confirm="Reboot the IOC?")
 ## Menus
 The framework holding the `Items` together.
 
-`Menu(title, items, columns=1, back=True, cursor_timeout=None, icon_column=False)`
+`Menu(title, items, columns=1, back=True, cursor_timeout=None, icon_column=False, side=(), side_width=100)`
 
 * **Title bar:** the title, and on the right the help text of the selected row (`desc=`, else the PV's DESC).
   Without a help text, or while the cursor is hidden (`cursor_timeout=N`: after N s without input), the date and
@@ -270,6 +270,19 @@ Menu("RF Station", [
 ], columns=2)
 ```
 ![Menu](docs/img/menu.png)
+
+* **Side column:** `side=[...]` items stay fixed on the right of a one-column menu, `side_width` px wide.
+  `Help()` there shows the `desc` of the selected row (instead of the title bar).
+
+<!-- screenshot: menu_side inputs="cw" -->
+```python
+Menu("Commands", [
+    Action("Fire trigger", lambda: None, desc="Fires one trigger, independent of the timing system."),
+    Action("Reset interlocks", lambda: None, desc="Resets all latched interlocks. Find the cause first!"),
+    Edit("LLRF:amp"),
+], side=[Help()], side_width=110)
+```
+![Menu with side column](docs/img/menu_side.png)
 
 ## Custom widgets
 

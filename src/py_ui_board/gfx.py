@@ -190,6 +190,28 @@ class Canvas:
     def line_height(self, font=None):
         return (font or self.font).get_height()
 
+    def wrap_text(self, text, width, font=None):
+        """split text into lines no wider than width px (word wrap, long words are broken)"""
+        out = []
+        for para in text.splitlines() or [""]:
+            line = ""
+            for word in para.split(" "):
+                cand = f"{line} {word}" if line else word
+                if self.text_width(cand, font) <= width:
+                    line = cand
+                    continue
+                if line:
+                    out.append(line)
+                while self.text_width(word, font) > width:  # break words longer than a line
+                    k = len(word)
+                    while k > 1 and self.text_width(word[:k], font) > width:
+                        k -= 1
+                    out.append(word[:k])
+                    word = word[k:]
+                line = word
+            out.append(line)
+        return out
+
     def icon(self, x, y, name, c=15, align="left", width=None, height=13):
         """Draw an icon (key of ICONS or a code point) vertically centred in the
         box y .. y + height. Returns its width."""

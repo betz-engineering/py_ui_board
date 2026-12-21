@@ -10,11 +10,13 @@ Navigation:
 
 import asyncio
 import logging
+import math
 import time
+from typing import NamedTuple
 
 from .drivers.ui_board_base import EV, UiBoardBase
 from .gfx import Canvas, H, W
-from .items import Back, ColumnBreak, Item, Link
+from .items import Back, ColumnBreak, Help, Item, Link
 
 log = logging.getLogger(__name__)
 
@@ -50,6 +52,15 @@ class Screen:
         cv.clip((0, 0, x - 4, h))
         cv.text(2, 0, text, 15, font=cv.bold, height=h)
         cv.clip(None)
+
+
+class Slot(NamedTuple):
+    """Where Menu.layout puts an item"""
+
+    page: int
+    col: int
+    row: int  # from the top of the page (one column: of the whole list), in rows of Menu.ROW_H
+    span: int  # rows it takes
 
 
 class Menu(Screen):
@@ -105,8 +116,16 @@ class Menu(Screen):
         back=True,
         cursor_timeout=None,
         icon_column=False,
+        side=(),
+        side_width=100,
     ):
         self.title = title
+        self.side = list(side)  # display only items in a fixed column on the right, e.g. Help()
+        self.side_width = side_width
+        if self.side and columns != 1:
+            raise ValueError(f"menu {title!r}: a side column needs columns=1")
+        if sum(i.row_span for i in self.side) > self.rows:
+            raise ValueError(f"menu {title!r}: the side items take more than {self.rows} rows")
         self.icon_column = icon_column  # labels start after a column for icons, so they line up
         self.items = [Link(i) if isinstance(i, Screen) else i for i in items]
         for i in self.items:
@@ -118,9 +137,9 @@ class Menu(Screen):
             self.items = [i for i in self.items if not isinstance(i, ColumnBreak)]
         self.columns = columns
         self.sel = self._next(-1, 1)
-        self.top = 0  # first visible row
+        self.top_row = 0  # one column: the first row on the screen (see window())
         self.editing = False
-        self._slots = None
+        self._layout = None
         self.cursor_timeout = cursor_timeout
         self._t_input = -1e9  # time of the last input; cursor hidden at start
 
@@ -135,14 +154,19 @@ class Menu(Screen):
 
     @property
     def rows(self):
+        """rows on the screen"""
         return (H - self.TITLE_H) // self.ROW_H
 
     @property
-    def slots(self):
-        """(page, column, row) of every item in a multi-column menu (None for
-        a ColumnBreak). Columns fill top to bottom; a ColumnBreak or a full
-        column continues in the next column, after the last column on the next page."""
-        if self._slots is None:
+    def layout(self):
+        """The Slot of every item (None for a ColumnBreak).
+
+        Each item takes item.row_span rows. Columns are filled top to bottom. A ColumnBreak, or an item which
+        doesn't fit into the rest of the column, continues in the next column;
+        after the last column on the next page. One column: a single column of
+        unlimited height, which scrolls (see window())."""
+        if self._layout is None:
+            height = self.rows if self.columns > 1 else math.inf
             slots, col, row = [], 0, 0
             for item in self.items:
                 if isinstance(item, ColumnBreak):
@@ -150,30 +174,42 @@ class Menu(Screen):
                     if row:
                         col, row = col + 1, 0
                     continue
-                if row == self.rows:
+                span = item.row_span
+                if span > self.rows:
+                    raise ValueError(f"menu {self.title!r}: row_span {span} of {item!r} > {self.rows} rows")
+                if row + span > height:
                     col, row = col + 1, 0
-                slots.append((col // self.columns, col % self.columns, row))
-                row += 1
-            self._slots = slots
-        return self._slots
+                slots.append(Slot(col // self.columns, col % self.columns, row, span))
+                row += span
+            self._layout = slots
+        return self._layout
 
     @property
     def pages(self):
-        if self.columns == 1:
-            return 1
-        return 1 + max((s[0] for s in self.slots if s), default=0)
+        return 1 + max((s.page for s in self.layout if s), default=0)
 
     @property
     def page(self):
-        if self.columns == 1 or self.sel < 0:
-            return 0
-        return self.slots[self.sel][0]
+        """the page of the selected item"""
+        return self.layout[self.sel].page if self.sel >= 0 else 0
+
+    def window(self):
+        """The first row on the screen. Pages are shown whole (0); one column
+        scrolls just enough to show the selected item completely."""
+        if self.columns == 1 and self.sel >= 0:
+            s = self.layout[self.sel]
+            self.top_row = min(self.top_row, s.row)  # above the screen: scroll up
+            self.top_row = max(self.top_row, s.row + s.span - self.rows)  # below: scroll down
+            return self.top_row
+        return 0
 
     def title_info(self):
         """Right part of the title bar: the help text (desc) of the selected
         row. Menus with cursor_timeout (home screen) show the clock instead
-        while the cursor is hidden or the selected row has no help text."""
-        desc = self.items[self.sel].desc if self.sel >= 0 and self.cursor_visible() else ""
+        while the cursor is hidden or the selected row has no help text.
+        With a Help() in the side column, the desc is shown there instead."""
+        show_desc = self.sel >= 0 and self.cursor_visible() and not any(isinstance(i, Help) for i in self.side)
+        desc = self.items[self.sel].desc if show_desc else ""
         if not desc and self.cursor_timeout is not None:
             return time.strftime(self.CLOCK_FMT)
         return desc
@@ -236,47 +272,59 @@ class Menu(Screen):
             self.editing = False
 
     def draw(self, cv, gui):
+        """The items of the current page, or of the scrolled window of one column"""
         self.draw_title(cv, self.title)
+        top, rows, page, gap = self.window(), self.rows, self.page, self.COL_GAP
+        length = max((s.row + s.span for s in self.layout if s), default=0)  # one column: rows of all items
+        scroll = self.columns == 1 and length > rows
+        side_x = W - self.side_width if self.side else W + gap  # x of the side column
+        list_w = side_x - gap  # width of the menu items
         if self.columns > 1:
-            self._draw_page(cv)
+            cw = (list_w - (self.columns - 1) * gap) // self.columns  # column width without the gap
         else:
-            self._draw_list(cv)
+            cw = list_w - (4 if scroll else 0) - 1  # room for the scroll bar
+        for i, s in enumerate(self.layout):
+            if s and s.page == page and top <= s.row and s.row + s.span <= top + rows:
+                y = self.TITLE_H + (s.row - top) * self.ROW_H
+                self._draw_item(cv, i, s.col * (cw + gap), y, cw, s.span * self.ROW_H)
+        for c in range(1, self.columns):  # divider line in the middle of the gap
+            cv.vline(c * (cw + gap) - gap // 2 - 1, self.TITLE_H, H - 1, 3)
+        if scroll:
+            self._draw_scroll_bar(cv, top, length, list_w)
+        if self.side:
+            if not scroll:  # else the scroll bar divides
+                cv.vline(side_x - gap // 2 - 1, self.TITLE_H, H - 1, 3)
+            self._draw_side(cv, side_x)
 
-    def _draw_item(self, cv, i, x, y, w):
+    def _draw_item(self, cv, i, x, y, w, h):
         item = self.items[i]
         selected = i == self.sel and self.cursor_visible()
         if selected:  # cursor: always an outline, the row is never inverted
-            cv.rect(x, y, w, self.ROW_H, 15, fill=False, radius=self.CURSOR_RADIUS)
-        cv.clip((x, y, w, self.ROW_H))
+            cv.rect(x, y, w, h, 15, fill=False, radius=self.CURSOR_RADIUS)
+        cv.clip((x, y, w, h))
         item.icon_slot = self.ICON_SLOT if self.icon_column else 0
-        item.draw(cv, x + 2, y, w - 4, self.ROW_H, selected, selected and self.editing)
+        item.draw(cv, x + 2, y, w - 4, h, selected, selected and self.editing)
         cv.clip(None)
 
-    def _draw_page(self, cv):
-        cols, gap = self.columns, self.COL_GAP
-        cw = (W - (cols - 1) * gap) // cols  # column width without the gap
-        page = self.page
-        for i, slot in enumerate(self.slots):
-            if slot and slot[0] == page:
-                _, c, r = slot
-                self._draw_item(cv, i, c * (cw + gap), self.TITLE_H + r * self.ROW_H, cw)
-        for c in range(1, cols):  # divider line in the middle of the gap
-            cv.vline(c * (cw + gap) - gap // 2 - 1, self.TITLE_H, H - 1, 3)
+    def _draw_scroll_bar(self, cv, top, length, right):
+        """one column: the window (top, self.rows) on the list (length rows), at x = right"""
+        total = H - self.TITLE_H
+        bh = max(4, total * self.rows // length)
+        by = self.TITLE_H + (total - bh) * top // (length - self.rows)
+        cv.vline(right - 2, self.TITLE_H, H - 1, 3)
+        cv.rect(right - 3, by, 3, bh, 12)
 
-    def _draw_list(self, cv):
-        rows = self.rows
-        if self.sel >= 0:  # keep selection visible
-            self.top = max(min(self.top, self.sel), self.sel - rows + 1)
-        scroll = len(self.items) > rows
-        w = W - (4 if scroll else 0) - 1
-        for r in range(min(rows, len(self.items) - self.top)):
-            self._draw_item(cv, self.top + r, 0, self.TITLE_H + r * self.ROW_H, w)
-        if scroll:  # scroll bar
-            total = H - self.TITLE_H
-            bh = max(4, total * rows // len(self.items))
-            by = self.TITLE_H + (total - bh) * self.top // (len(self.items) - rows)
-            cv.vline(W - 2, self.TITLE_H, H - 1, 3)
-            cv.rect(W - 3, by, 3, bh, 12)
+    def _draw_side(self, cv, x):
+        """the side items, top to bottom, never scrolled. Their context: the selected row."""
+        y, w = self.TITLE_H, W - x
+        selected = self.items[self.sel] if self.sel >= 0 else None
+        for item in self.side:
+            h = item.row_span * self.ROW_H
+            item.context = selected
+            cv.clip((x, y, w, h))
+            item.draw(cv, x, y, w, h, False, False)
+            cv.clip(None)
+            y += h
 
 
 class Confirm(Screen):

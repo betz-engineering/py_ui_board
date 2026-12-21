@@ -18,6 +18,7 @@ from py_ui_board import (
     Check,
     Edit,
     FuncSource,
+    Help,
     IpEdit,
     LogView,
     Menu,
@@ -149,9 +150,16 @@ def build():
     actions = Menu(
         "\uf04b Action",
         [
-            Action("Fire trigger", lambda: log.info("manual trigger")),
-            Action("Reset interlocks", lambda: ilk_reset.set(1), confirm="Reset all latched interlocks?"),
+            Action("Fire trigger", lambda: log.info("manual trigger"), desc="Fires one trigger, see the Log."),
+            Action(
+                "Reset interlocks",
+                lambda: ilk_reset.set(1),
+                confirm="Reset all latched interlocks?",
+                desc="Resets all latched interlocks, after a yes / no question.",
+            ),
         ],
+        side=[Help()],
+        side_width=110,
     )
 
     return Menu(
